@@ -286,7 +286,10 @@ export class Engine extends EventEmitter {
       // deletion just removes it. A terminal (CLI-only) session that exits IS genuinely done.
       // A scheduled-task run is the exception: nobody reopens it to carry on, so it ends for good.
       const isDesktopSession = (a.surfaces ?? []).includes("desktop") && !a.scheduled;
-      if (hs?.state === "ended" && !isDesktopSession) {
+      // A live process that wrote its registry entry after the SessionEnd was resumed since. Its
+      // SessionStart hook can time out when many sessions start at once (an iTerm restore).
+      const resumedSinceEnd = hs?.state === "ended" && !pidDead && entry != null && entry.mtimeMs > hs.ts;
+      if (hs?.state === "ended" && !isDesktopSession && !resumedSinceEnd) {
         // A terminal session exited (SessionEnd). Terminal and authoritative regardless of
         // age: drop it out of the active lanes ("wrapped up") rather than letting transcript
         // inference keep a just-exited session in-flight.

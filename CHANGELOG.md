@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 186 — 2026-11-19
+- Sessions reopened together (like restoring the iTerm layout) show up right away instead of staying closed until you type in them.
+
 ## Build 185 — 2026-11-10
 - **iTerm layout** (Settings, on by default): the board remembers your iTerm windows, tabs and splits. After iTerm or your Mac restarts, a banner offers to reopen them the same way — Claude tabs resume their session, other tabs open a shell in their folder. Preview lets you pick which tabs come back.
 
