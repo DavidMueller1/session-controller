@@ -212,7 +212,8 @@ const TASK_DONE_RE = /<task-id>([^<]+)<\/task-id>[\s\S]*?<status>(completed|fail
 // test run). A dev server or watcher reports back only when it is killed, so Claude waits on you,
 // and a server often runs under a repo's own script name — hence a whitelist, not a blacklist.
 const SHELL_WAIT_RE = /\bgh\s+(?:run\s+watch|pr\s+checks\b[^|;&]*--watch)/;
-const SHELL_SERVER_RE = /(?<![/\w.-])(?:dev|serve|server|start|preview|storybook|bff)\b|--watch\b|\btail\s+-[fF]\b/;
+// a PORT= assignment or `node dist/main.js` starts a server even after a `build &&`
+const SHELL_SERVER_RE = /(?<![/\w.-])(?:dev|serve|server|start|preview|storybook|bff)\b|--watch\b|\btail\s+-[fF]\b|(?<![\w-])PORT=\d|\bnode\s+\S*\bmain\.[cm]?js\b/;
 const SHELL_FINITE_RE = /\b(?:sleep|until|while|wait)\b|\bfor\s+\w+\s+in\b|\b(?:test|tests|build|lint|typecheck|tsc|vitest|jest|playwright|pytest|phpunit)\b/;
 
 export function shellAwaited(command: string): boolean {

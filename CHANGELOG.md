@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 187 — 2026-12-04
+- A server Claude starts in the background after a build (like a local BFF) no longer keeps its strip In-flight.
+
 ## Build 186 — 2026-11-19
 - Sessions reopened together (like restoring the iTerm layout) show up right away instead of staying closed until you type in them.
 

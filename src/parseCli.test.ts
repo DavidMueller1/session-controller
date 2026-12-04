@@ -224,6 +224,7 @@ test("tells a background shell Claude waits on from a server or watcher", () => 
     "pnpm exec nuxt dev --port 3002",
     "pnpm vitest --watch",
     "tail -f /tmp/app.log",
+    "cd services/bff-service && npx nest build >/dev/null 2>&1 && PORT=3072 SEARCH_URL=https://x node dist/main.js > bff.log 2>&1",
   ])
     assert.equal(shellAwaited(c), false, c);
 });
