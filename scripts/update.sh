@@ -14,7 +14,8 @@ SUPPORT="${TC_SUPPORT:-$(dirname "$REPO")}"
 BRANCH="${TC_BRANCH:-main}"
 LOG="$SUPPORT/update.log"
 LOCKDIR="$SUPPORT/update.lock"
-APP_DST="/Applications/Session Controller.app"
+APP_DST="${TC_APP_DST:-/Applications/Session Controller.app}"
+APP_KEPT=0   # set when the rebuilt .app couldn't replace the installed one
 
 mkdir -p "$SUPPORT"
 log() { printf '%s  %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$*" >> "$LOG"; }
@@ -75,9 +76,23 @@ apply_build() {
     # alive to receive exit 20 and relaunch itself — quitting it mid-run orphaned the update
     # and left the app down. Replacing a running .app bundle in place is safe on macOS: the
     # live process keeps its already-open executable, and it quits itself on relaunch.
+    # An installed .app we can't replace (e.g. owned by root after a `sudo` install) must not
+    # roll back the whole update: the server still updates, the menu-bar app stays as it is.
+    if [ -e "$APP_DST" ] && [ -n "$(find "$APP_DST" ! -user "$(id -un)" -print -quit 2>/dev/null)" ]; then
+      log "keeping the installed .app: it isn't owned by $(id -un) (fix: sudo chown -R $(id -un) \"$APP_DST\")"
+      APP_KEPT=1
+      return 0
+    fi
     log "install .app to /Applications"
-    rm -rf "$APP_DST"
-    cp -R "$REPO/menubar/build/Session Controller.app" "$APP_DST" || return 1
+    # copy next to it first, so a failed copy never leaves the app deleted
+    rm -rf "$APP_DST.new"
+    if ! cp -R "$REPO/menubar/build/Session Controller.app" "$APP_DST.new" 2>>"$LOG"; then
+      rm -rf "$APP_DST.new"
+      log "keeping the installed .app: copying the rebuilt one failed"
+      APP_KEPT=1
+      return 0
+    fi
+    rm -rf "$APP_DST" && mv "$APP_DST.new" "$APP_DST" || return 1
   fi
   return 0
 }
@@ -98,7 +113,7 @@ git reset --hard "origin/$BRANCH" >/dev/null 2>&1
 CHANGED="$(git diff --name-only "$OLD" "$NEW")"
 
 if apply_build "$CHANGED"; then
-  if printf '%s\n' "$CHANGED" | grep -qE '^menubar/'; then
+  if printf '%s\n' "$CHANGED" | grep -qE '^menubar/' && [ "$APP_KEPT" = 0 ]; then
     log "updated to ${NEW:0:9} (app rebuilt)"; exit 20
   fi
   log "updated to ${NEW:0:9}"; exit 10

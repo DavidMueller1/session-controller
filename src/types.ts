@@ -182,6 +182,10 @@ export interface SessionFacts {
   continuedFrom?: string | null;
   /** CLI: a `/branch` fork — the session it was branched from, and when */
   forkedFrom?: { parentId: string; at: number } | null;
+  /** CLI: Claude's latest words to you — its last text, or the question it asked */
+  said?: { kind: "text" | "ask"; text: string } | null;
+  /** CLI: its latest tool call, in a few words ("Bash · run the tests") */
+  doing?: string | null;
 }
 
 export interface DiscoveredSession {
@@ -272,6 +276,9 @@ export interface DiscoveredSession {
   /** predecessor session ids this aircraft supersedes (a compaction chain, newest-last
    *  excluded). Set by correlate; the server folds their note/landed onto this flight. */
   supersedes?: string[];
+  /** Claude's latest words to you, and what it is doing right now (see SessionFacts) */
+  said?: { kind: "text" | "ask"; text: string } | null;
+  doing?: string | null;
   /** started in (or moved into) Session Controller's own terminal — the strip opens it there */
   inApp?: boolean;
   /** that terminal still runs */

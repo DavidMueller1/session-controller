@@ -76,6 +76,8 @@ export function resolve(f: SessionFacts, now: number): DiscoveredSession {
     lastActivityAt: f.lastActivityAt,
     state,
     lastEventSummary,
+    said: f.said ?? null,
+    doing: f.doing ?? null,
     linkedCliSessionId: f.linkedCliSessionId,
     contextTokens: f.contextTokens,
     contextPct: contextPctOf(f.contextTokens),

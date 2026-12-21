@@ -60,6 +60,10 @@ export interface Aircraft {
   stateSource?: StateSource;
   stateSince?: number | null;
   lastEventSummary: string;
+  /** Claude's latest words to you — its last text, or the question it asked */
+  said?: { kind: "text" | "ask"; text: string } | null;
+  /** its latest tool call, in a few words */
+  doing?: string | null;
   linkedCliSessionId: string | null;
   note?: string | null;
   landed?: boolean;

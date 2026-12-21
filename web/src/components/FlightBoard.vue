@@ -79,9 +79,9 @@ function toggleMia(): void {
 const MIA_TOGGLE_H = 22; // the fold button above the MIA label
 const railW = computed(() => (miaFolded.value ? RAIL_FOLDED_W : RAIL_W));
 const CARD_W = 220;
-const CARD_H = 104; // title, account/note, PR + port + age, dev/land
-const ROW_H = 108; // (row content = ROW_H - GAP)
-const RAIL_H = 100;
+const CARD_H = 92; // title + age, two lines of message, facts + actions
+const ROW_H = 96; // (row content = ROW_H - GAP)
+const RAIL_H = 92;
 const PUCK_W = 44; // travel token — fits inside a corridor in either orientation
 const PUCK_H = 34;
 

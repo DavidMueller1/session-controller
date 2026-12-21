@@ -3,6 +3,10 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 189 — 2026-12-21
+- Strips redesigned: every strip has the same three lines. The first shows where it runs, its name and how long it has been in its state. The second shows what Claude is doing right now, or the last thing it told or asked you (a note, if you added one, comes first). The third shows its PR, dev server and account. The buttons (note, dev, land, undo) appear when you hover a strip. A merged PR keeps "land" visible instead of an extra Approach badge.
+- An update that can't replace the menu-bar app (for example because it was once installed with sudo) still updates everything else instead of rolling back.
+
 ## Build 188 — 2026-12-21
 - Run Claude right inside Session Controller: **+** in the header opens the setup next to the board. Search your repos and worktrees, or browse for any folder. A repo gets a fresh worktree and branch automatically (name the branch or leave it to wt-MMDD-HHMMSS); an existing worktree is continued in. The session's terminal then opens in the same place. ⌘-click or middle-click its strip to open it in its own browser tab. The right side stays reserved for it; turn that off in Settings ("Run sessions in Session Controller").
 - Sessions running here work like conversations in the Claude desktop app: they stay on the board until you land them, even after Claude, the app or your Mac was closed, and opening one picks it right back up. They keep running while Session Controller updates or restarts; quitting it closes the ones waiting for you, while ones still working finish in the background.

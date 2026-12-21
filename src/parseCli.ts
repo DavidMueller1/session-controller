@@ -165,6 +165,10 @@ export interface CliCursor {
   /** background tasks (Bash, MCP, async agents) started but not yet reported back via a
    *  `<task-notification>`: task id → launch time (ms) and whether it is a shell */
   pendingTasks: Map<string, { at: number; shell: boolean }>;
+  /** Claude's latest words to you (its last text, or the question it asked) and what it is
+   *  doing right now (its latest tool call) — the strip's message line */
+  said: SessionFacts["said"];
+  doing: string | null;
   /** Bash tool calls awaiting their result: tool_use id → command */
   bashCalls: Map<string, string>;
 }
@@ -193,6 +197,8 @@ function emptyCursor(): CliCursor {
     costUnpriced: false,
     billed: new Set(),
     pendingTasks: new Map(),
+    said: null,
+    doing: null,
     bashCalls: new Map(),
   };
 }
@@ -313,6 +319,43 @@ function ingestLine(c: CliCursor, s: string): void {
     }
   }
   if (CONVERSATIONAL.has(ev.kind)) c.tail = ev; // last conversational event wins
+  if (o.type === "assistant") noteSaid(c, o);
+}
+
+/** a message line for the strip: plain prose, no markdown markers, one line */
+function plain(s: string, max = 240): string {
+  const t = s
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^#+\s*/gm, "")
+    .replace(/[*_]{1,2}([^*_]+)[*_]{1,2}/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
+}
+
+/** what a tool call is about, in a few words: its description, command, file or pattern */
+function toolGist(b: any): string {
+  const i = b?.input ?? {};
+  const what = i.description ?? i.command ?? (typeof i.file_path === "string" ? path.basename(i.file_path) : null) ?? i.pattern ?? i.url ?? i.prompt ?? "";
+  return plain(`${b?.name ?? "tool"}${what ? ` · ${String(what)}` : ""}`, 120);
+}
+
+function noteSaid(c: CliCursor, o: any): void {
+  const blocks: any[] = Array.isArray(o?.message?.content) ? o.message.content : [];
+  for (const b of blocks) {
+    if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) c.said = { kind: "text", text: plain(b.text) };
+    if (b?.type !== "tool_use") continue;
+    if (b.name === "AskUserQuestion") {
+      const q = b.input?.questions?.[0]?.question;
+      c.said = { kind: "ask", text: plain(typeof q === "string" && q ? q : "asked you a question") };
+    } else if (b.name === "ExitPlanMode") {
+      c.said = { kind: "ask", text: "Plan ready for your approval" };
+    } else {
+      c.doing = toolGist(b);
+    }
+  }
 }
 
 /**
@@ -384,6 +427,8 @@ function cursorToFacts(filePath: string, c: CliCursor): SessionFacts {
     continuedFrom: c.continuedFrom,
     forkedFrom: c.forkParent && c.branchedAt != null ? { parentId: c.forkParent, at: c.branchedAt } : null,
     pendingTasks: [...c.pendingTasks.values()],
+    said: c.said,
+    doing: c.doing,
   };
 }
 
