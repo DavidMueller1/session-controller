@@ -164,7 +164,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         render(running: false, holding: 0)
     }
 
-    @objc func quit() { intentionalStop = true; NSApp.terminate(nil) }
+    @objc func quit() {
+        intentionalStop = true
+        stopAppSessions()
+        NSApp.terminate(nil)
+    }
+
+    // A deliberate quit ends the Claude sessions running inside the app that wait for you (they
+    // resume when opened again); working ones finish in the background. Updates don't come here.
+    func stopAppSessions() {
+        guard isPortOpen(), let url = URL(string: "http://127.0.0.1:\(kPort)/api/app-sessions/stop") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 3)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data("{}".utf8)
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { _, _, _ in done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 3)
+    }
 
     // MARK: - Click routing & popover
 

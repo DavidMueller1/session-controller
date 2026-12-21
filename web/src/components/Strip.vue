@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, nextTick, onBeforeUnmount } from "vue";
 import type { Aircraft } from "../types";
-import { STATE, LANDED_COLOR, PARKED_COLOR, accountTag, isParked, isFlashing, isMia, formatAge, projectName, devUrl } from "../format";
+import { STATE, LANDED_COLOR, PARKED_COLOR, hostMeta, accountTag, isParked, isFlashing, isMia, formatAge, devUrl } from "../format";
 import DevLogs from "./DevLogs.vue";
 import StripDetail from "./StripDetail.vue";
+import { sessionUrl, termId } from "../appTerm";
 
 const props = defineProps<{ aircraft: Aircraft; now: number }>();
 const emit = defineEmits<{
@@ -15,6 +16,7 @@ const emit = defineEmits<{
 }>();
 
 const meta = computed(() => STATE[props.aircraft.state]);
+const host = computed(() => hostMeta(props.aircraft.host));
 const landed = computed(() => !!props.aircraft.landed);
 const parked = computed(() => isParked(props.aircraft) && !landed.value);
 const flashing = computed(() => isFlashing(props.aircraft) && !landed.value);
@@ -32,24 +34,33 @@ const spineColor = computed(() => (landed.value ? LANDED_COLOR : parked.value ? 
 // clicking the strip body (anywhere that isn't a control) jumps to the session — the common
 // case; the title opens the detail view
 const detailOpen = ref(false);
+// A session running in our own terminal is a real link to /s/<id>, so Cmd-click, middle-click and
+// "Open in New Tab" open it in a new tab natively; a plain click opens it next to the board.
+const href = computed(() => (props.aircraft.inApp ? sessionUrl(props.aircraft.id) : undefined));
+// its terminal is the one open in the dock
+const selected = computed(() => termId.value === props.aircraft.id);
+// A plain click on a link strip never navigates: several inner elements stop the click (the title
+// opens the details), so the bubbling handler below can't be relied on to cancel it. Inner links
+// (PR, dev server) and modified clicks (new tab) keep the browser's behaviour.
+function onControlClick(e: MouseEvent) {
+  if (!href.value) return;
+  if ((e.target as HTMLElement).closest("a") !== e.currentTarget) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  e.preventDefault();
+}
+function onTitleClick(e: MouseEvent) {
+  if (href.value && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return; // opens the new tab
+  detailOpen.value = true;
+}
 function onStripClick(e: MouseEvent) {
-  if ((e.target as HTMLElement).closest("button, a, input")) return; // let controls act
+  const hit = (e.target as HTMLElement).closest("button, a, input");
+  if (hit && hit !== e.currentTarget) return; // let controls act
+  if (href.value && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+  e.preventDefault();
   emit("open", props.aircraft.id);
 }
 
-// context-usage ring
-const ctxPct = computed(() => props.aircraft.contextPct ?? null);
-const CTX_R = 7;
-const CTX_CIRC = 2 * Math.PI * CTX_R;
-const ctxOffset = computed(() => CTX_CIRC * (1 - (ctxPct.value ?? 0)));
-const ctxColor = computed(() => {
-  const p = ctxPct.value ?? 0;
-  return p >= 0.9 ? "var(--red)" : p >= 0.75 ? "var(--amber)" : "#5f6b7a";
-});
-const ctxTitle = computed(() => {
-  if (ctxPct.value == null) return "";
-  return `${Math.round(ctxPct.value * 100)}% context used (${(props.aircraft.contextTokens ?? 0).toLocaleString()} tokens)`;
-});
+
 
 // PR pill
 const pr = computed(() => props.aircraft.pr ?? null);
@@ -211,41 +222,28 @@ function commitNote() {
 </script>
 
 <template>
-  <div class="strip" :class="{ flash: flashing, parked, landed, mia }" :data-fid="aircraft.id" title="Open the session's window (terminal / PhpStorm / Claude)" @click="onStripClick">
+  <component
+    :is="href ? 'a' : 'div'"
+    class="strip"
+    :class="{ flash: flashing, parked, landed, mia, 'in-app': !!href, selected }"
+    :href="href"
+    :style="selected ? { '--sel': spineColor } : undefined"
+    :draggable="href ? 'false' : undefined"
+    :data-fid="aircraft.id"
+    :title="href ? 'Open the terminal (⌘-click: new tab)' : 'Open the session\'s window (terminal / PhpStorm / Claude)'"
+    @click.capture="onControlClick"
+    @click="onStripClick"
+  >
     <div class="spine" :style="{ background: spineColor }"></div>
     <div class="body">
       <div class="cs">
-        <span class="title" title="Details" @click.stop="detailOpen = true">{{ aircraft.title || aircraft.id }}</span>
-        <span v-if="landed" class="badge" style="background: #16301f; color: #4cc38a"><i class="ti ti-check"></i> Landed<button class="badge-x" aria-label="undo landing" title="undo landing" @click="emit('unland', aircraft.id)"><i class="ti ti-x"></i></button></span>
-        <span v-else-if="mia" class="badge" style="background: #1c222c; color: #8b98a8" title="no activity for 5+ min — still flying, but lost contact"><i class="ti ti-clock"></i> MIA</span>
-        <span v-else-if="parked" class="badge" style="background: var(--parked-bg); color: var(--parked)"><i class="ti ti-parking"></i> Parked</span>
-        <span
-          v-else-if="aircraft.state === 'needs-input' || aircraft.state === 'error'"
-          class="badge"
-          :style="{ background: meta.color, color: 'var(--bg)' }"
-        >{{ meta.label }}</span>
-        <span
-          v-else-if="aircraft.state === 'suspected-done' || aircraft.state === 'dormant' || aircraft.state === 'unknown'"
-          class="badge dim"
-          :title="'lost contact — ' + meta.label.toLowerCase()"
-        >{{ meta.label }}</span>
-        <!-- Approach rides alongside the state badge: a merged PR ready to land -->
-        <span v-if="approaching" class="badge" style="background: rgba(88,166,255,0.14); color: var(--blue)" title="merged PR — cleared to land"><i class="ti ti-plane-inflight"></i> Approach</span>
-        <svg v-if="ctxPct != null" class="ctx" viewBox="0 0 18 18" :aria-label="ctxTitle"><title>{{ ctxTitle }}</title>
-          <circle cx="9" cy="9" :r="CTX_R" fill="none" stroke="var(--border)" stroke-width="2.5" />
-          <circle cx="9" cy="9" :r="CTX_R" fill="none" :stroke="ctxColor" stroke-width="2.5" stroke-linecap="round"
-            :stroke-dasharray="CTX_CIRC" :stroke-dashoffset="ctxOffset" transform="rotate(-90 9 9)" />
-        </svg>
+        <span class="title" title="Details" @click.stop="onTitleClick">{{ aircraft.title || aircraft.id }}</span>
+        <span v-if="host" class="host" :title="host.label"><i v-if="host.icon" class="ti" :class="host.icon"></i><span v-else class="host-svg" v-html="host.svg"></span></span>
       </div>
 
       <!-- middle content clips first when the strip is height-constrained (flight layer),
            so the title (above) and the action buttons (below) are always visible -->
       <div class="mid">
-        <div class="chips">
-          <span v-if="acct" class="chip acct mono" :title="`${acct.toLowerCase()} Claude account`">{{ acct }}</span>
-          <span class="chip mono">{{ projectName(aircraft.project) }}</span>
-          <span v-if="aircraft.branch" class="chip mono"><i class="ti ti-git-branch"></i> {{ aircraft.branch }}</span>
-        </div>
 
         <div class="foot">
           <a v-if="pr" class="pr" :href="pr.url" target="_blank" rel="noreferrer" :style="{ color: prColor, borderColor: prColor }" :title="prTitle">
@@ -259,25 +257,30 @@ function commitNote() {
           </button>
           <span class="age" :style="{ color: landed ? LANDED_COLOR : parked ? PARKED_COLOR : meta.color }">{{ age }}</span>
         </div>
+
+        <!-- account and the note (or the button to add one) sit right above the buttons -->
+        <div class="chips">
+          <span v-if="acct" class="chip acct mono" :title="`${acct.toLowerCase()} Claude account`">{{ acct }}</span>
+          <span v-if="aircraft.note && !editing" class="note">
+            <i class="ti ti-pin"></i>
+            <span>{{ aircraft.note }}</span>
+            <button class="icon" aria-label="remove note" @click="emit('removeNote', aircraft.id)"><i class="ti ti-x"></i></button>
+          </span>
+          <input
+            v-if="editing"
+            ref="inputEl"
+            v-model="draft"
+            class="note-input"
+            placeholder="note… e.g. waiting on Anna"
+            @keydown.enter="commitNote"
+            @keydown.esc="editing = false"
+            @blur="commitNote"
+          />
+          <button v-if="!aircraft.note && !editing" class="ghost" @click="openNote"><i class="ti ti-plus"></i> note</button>
+        </div>
       </div>
 
       <div class="actions">
-        <span v-if="aircraft.note && !editing" class="note">
-          <i class="ti ti-pin"></i>
-          <span>{{ aircraft.note }}</span>
-          <button class="icon" aria-label="remove note" @click="emit('removeNote', aircraft.id)"><i class="ti ti-x"></i></button>
-        </span>
-        <input
-          v-if="editing"
-          ref="inputEl"
-          v-model="draft"
-          class="note-input"
-          placeholder="note… e.g. waiting on Anna"
-          @keydown.enter="commitNote"
-          @keydown.esc="editing = false"
-          @blur="commitNote"
-        />
-        <button v-if="!aircraft.note && !editing" class="ghost" @click="openNote"><i class="ti ti-plus"></i> note</button>
 
         <!-- dev-server & install actions, collapsed into one dropdown to keep the row tidy.
              Trigger colour hints state: green = running, red = install failed / crashed. -->
@@ -296,9 +299,27 @@ function commitNote() {
         <button v-if="!landed" class="ghost land" title="Mark landed" @click="emit('land', aircraft.id)">
           <i class="ti ti-plane-arrival"></i> land
         </button>
+        <!-- status badges sit bottom-right, out of the title's way -->
+        <span class="badges">
+          <!-- Approach comes first (it asks for action): a merged PR ready to land -->
+          <span v-if="approaching" class="badge" style="background: rgba(88,166,255,0.14); color: var(--blue)" title="merged PR — cleared to land"><i class="ti ti-plane-inflight"></i> Approach</span>
+          <span v-if="landed" class="badge" style="background: #16301f; color: #4cc38a"><i class="ti ti-check"></i> Landed<button class="badge-x" aria-label="undo landing" title="undo landing" @click="emit('unland', aircraft.id)"><i class="ti ti-x"></i></button></span>
+          <span v-else-if="mia" class="badge" style="background: #1c222c; color: #8b98a8" title="no activity for 5+ min — still flying, but lost contact"><i class="ti ti-clock"></i> MIA</span>
+          <!-- Parked and Needs you need no badge: their lane says it -->
+          <span
+            v-else-if="!parked && aircraft.state === 'error'"
+            class="badge"
+            :style="{ background: meta.color, color: 'var(--bg)' }"
+          >{{ meta.label }}</span>
+          <span
+            v-else-if="!parked && (aircraft.state === 'suspected-done' || aircraft.state === 'dormant' || aircraft.state === 'unknown')"
+            class="badge dim clip"
+            :title="'lost contact — ' + meta.label.toLowerCase()"
+          >{{ meta.label }}</span>
+        </span>
       </div>
     </div>
-  </div>
+  </component>
 
   <DevLogs
     v-if="logs"
@@ -354,6 +375,9 @@ function commitNote() {
 </template>
 
 <style scoped>
+a.strip { color: inherit; text-decoration: none; }
+/* the strip whose terminal is open in the dock, outlined in its lane's colour */
+.strip.selected { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel), 0 0 14px color-mix(in srgb, var(--sel) 22%, transparent); }
 .strip { display: flex; background: var(--strip); border: 0.5px solid var(--border); border-radius: 8px; overflow: hidden; animation: strip-in 0.3s ease; cursor: pointer; transition: background-color 0.12s ease; }
 .strip.parked { background: var(--strip-parked); }
 /* the strip body opens the session on click — a faint lift on hover hints at that. a
@@ -374,12 +398,16 @@ function commitNote() {
 .actions { flex: none; }
 .title { font-size: 13px; font-weight: 500; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: pointer; }
 .title:hover { text-decoration: underline; text-decoration-color: var(--gray); text-underline-offset: 2px; }
-.ctx { width: 16px; height: 16px; flex: none; margin-left: auto; }
+.host { flex: none; margin-left: auto; display: inline-flex; align-items: center; color: var(--text-faint); font-size: 12px; opacity: 0.8; }
+.host-svg { display: inline-flex; width: 11px; height: 11px; }
+.host-svg :deep(svg) { width: 11px; height: 11px; }
 .badge { font-size: 10px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: 3px; }
 .badge.dim { background: #1c222c; color: #8b98a8; }
 .badge-x { all: unset; cursor: pointer; display: inline-flex; margin-left: 3px; opacity: 0.7; }
 .badge-x:hover { opacity: 1; }
-.chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.chips { display: flex; gap: 5px; align-items: center; min-height: 20px; }
+.chips .note { min-width: 0; max-width: 100%; }
+.chips .note > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.acct { flex: none; line-height: 10.5px; padding-top: 3.5px; padding-bottom: 0.5px; color: var(--acct); background: none; box-shadow: inset 0 0 0 0.5px var(--acct); font-size: 10px; letter-spacing: 0.06em; }
 .chip { font-size: 11px; color: var(--text-dim); background: var(--chip); border-radius: 6px; padding: 1px 6px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .foot { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-faint); }
@@ -390,12 +418,15 @@ function commitNote() {
 .dev .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 5px color-mix(in srgb, var(--green) 70%, transparent); }
 .dev .more { color: var(--text-faint); }
 .dev .caret { font-size: 12px; margin-left: -1px; opacity: 0.7; }
-.actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.actions { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; }
+.badges { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; min-width: 0; overflow: hidden; }
+.badges:empty { display: none; }
+.badge.clip { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
 /* a note is what parks a strip, so the pill wears the Parked colour */
 .note { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; background: var(--parked-bg); color: var(--parked); border-radius: 6px; padding: 2px 4px 2px 7px; }
 .icon { all: unset; cursor: pointer; display: inline-flex; align-items: center; padding: 2px; margin-left: 2px; border-radius: 4px; font-size: 13px; }
 .icon:hover { background: rgba(255, 255, 255, 0.1); }
-.note-input { font-size: 11px; height: 26px; width: 100%; }
+.note-input { font-size: 11px; height: 22px; flex: 1; min-width: 0; }
 .ghost { font-size: 11px; color: var(--text-faint); border: 0.5px dashed var(--border); border-radius: 6px; padding: 1px 7px; background: transparent; display: inline-flex; align-items: center; gap: 4px; }
 .ghost:hover { color: var(--text-dim); border-color: var(--gray); }
 .ghost.land:hover { color: #4cc38a; border-color: #2f6f4f; }

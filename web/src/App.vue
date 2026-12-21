@@ -13,6 +13,9 @@ import SegNumber from "./components/SegNumber.vue";
 import ArcGauge from "./components/ArcGauge.vue";
 import Clouds from "./components/Clouds.vue";
 import Helicopter from "./components/Helicopter.vue";
+import TerminalPanel from "./components/TerminalPanel.vue";
+import NewSession from "./components/NewSession.vue";
+import { dockEnabled, loadDockSetting, setTermMode, setupOpen, showTerminal, termId } from "./appTerm";
 import { useBoard } from "./useBoard";
 import { isDemo } from "./demo";
 import { accountTag, laneOf, isFlashing, formatUsd, projectName } from "./format";
@@ -181,6 +184,36 @@ const showStatus = computed(() => {
   const s = status.value;
   return !!s && (s.components.length > 0 || s.incidents.length > 0 || (!!s.indicator && s.indicator !== "none"));
 });
+// header icon: its colour is the worst state, the dot marks a state you haven't opened yet
+const statusLevel = computed<"ok" | "maint" | "minor" | "major">(() => {
+  const s = status.value;
+  if (!s || !showStatus.value) return "ok";
+  const i = s.indicator;
+  if (i === "critical" || i === "major" || s.components.some((c) => c.status === "major_outage")) return "major";
+  if (i === "minor" || s.components.some((c) => c.status !== "under_maintenance") || s.incidents.length) return "minor";
+  return "maint";
+});
+const statusTip = computed(() => ({ ok: "CLAUDE STATUS · ALL GOOD", maint: "CLAUDE STATUS · MAINTENANCE", minor: "CLAUDE STATUS · DEGRADED", major: "CLAUDE STATUS · OUTAGE" })[statusLevel.value]);
+const statusSig = computed(() => {
+  const s = status.value;
+  if (!s || !showStatus.value) return "";
+  return JSON.stringify([s.incidents.map((i) => [i.name, i.status]), s.components.map((c) => [c.name, c.status])]);
+});
+const statusSeen = ref(localStorage.getItem("fc-status-seen") ?? "");
+const statusNews = computed(() => !!statusSig.value && statusSig.value !== statusSeen.value);
+const statusOpen = ref(false);
+function toggleStatus() {
+  statusOpen.value = !statusOpen.value;
+  if (statusOpen.value && statusSig.value) {
+    statusSeen.value = statusSig.value;
+    localStorage.setItem("fc-status-seen", statusSig.value);
+  }
+}
+function closeStatusOutside(e: MouseEvent) {
+  if (statusOpen.value && !(e.target as HTMLElement).closest(".status-wrap")) statusOpen.value = false;
+}
+onMounted(() => window.addEventListener("click", closeStatusOutside));
+onBeforeUnmount(() => window.removeEventListener("click", closeStatusOutside));
 const statusSev = computed(() => {
   const i = status.value?.indicator;
   return i === "critical" || i === "major" ? "major" : i === "minor" ? "minor" : "info";
@@ -441,7 +474,42 @@ function onSet(id: string, note: string) { setNote(id, note); }
 function onRemove(id: string) { removeNote(id); }
 function onLand(id: string) { land(id); }
 function onUnland(id: string) { unland(id); }
-function onOpen(id: string) { open(id); }
+// the popover and the overlay have no room for a terminal: theirs opens in a browser tab
+setTermMode(panel || overlay ? "tab" : "dock");
+if (!panel && !overlay) void loadDockSetting();
+function onOpen(id: string) {
+  if (aircraft.value.find((a) => a.id === id)?.inApp) showTerminal(id);
+  else open(id);
+}
+// a click on the board's empty space deselects: the dock goes back to its placeholder
+function onBoardClick(e: MouseEvent) {
+  if (!termId.value) return;
+  if ((e.target as HTMLElement).closest(".strip, button, a, input, select, textarea, label")) return;
+  termId.value = null;
+}
+// the MIA rail folds away (shared with the flight board)
+const miaFolded = ref(localStorage.getItem("fc-mia-folded") === "1");
+function toggleMia() {
+  miaFolded.value = !miaFolded.value;
+  localStorage.setItem("fc-mia-folded", miaFolded.value ? "1" : "0");
+}
+const termAircraft = computed(() => (termId.value ? (aircraft.value.find((a) => a.id === termId.value) ?? null) : null));
+// the dock's width, dragged on its left edge
+const termW = ref(Number(localStorage.getItem("fc-term-w")) || Math.round(Math.min(1000, Math.max(520, window.innerWidth * 0.45))));
+function dragTerm(e: PointerEvent) {
+  const startX = e.clientX;
+  const startW = termW.value;
+  const move = (m: PointerEvent) => (termW.value = Math.round(Math.min(window.innerWidth - 640, Math.max(380, startW + startX - m.clientX))));
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    document.body.style.cursor = "";
+    localStorage.setItem("fc-term-w", String(termW.value));
+  };
+  document.body.style.cursor = "col-resize";
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
 </script>
 
 <template>
@@ -457,28 +525,7 @@ function onOpen(id: string) { open(id); }
     @open="onOpen"
   />
   <Overlay v-else-if="overlay" :aircraft="boardAircraft" :now="now" @open="onOpen" />
-  <div v-else class="wrap">
-    <a
-      v-if="showStatus && status"
-      class="status-bar"
-      :class="'sev-' + statusSev"
-      :href="status.url"
-      target="_blank"
-      rel="noreferrer"
-      :title="'Claude service status — updated ' + new Date(status.updatedAt).toLocaleString()"
-    >
-      <i class="ti ti-alert-triangle"></i>
-      <span class="s-desc">{{ status.incidents[0]?.name || status.description }}</span>
-      <span class="s-chips">
-        <span
-          v-for="c in status.components"
-          :key="c.name"
-          class="s-badge"
-          :style="{ color: statusColor(c.status), borderColor: statusColor(c.status) }"
-        >{{ c.name }} · {{ prettyStatus(c.status) }}</span>
-      </span>
-      <span class="s-link">status.claude.com <i class="ti ti-external-link"></i></span>
-    </a>
+  <div v-else class="wrap" :class="{ docked: dockEnabled }">
 
     <div
       v-if="showHealth && health"
@@ -601,21 +648,45 @@ function onOpen(id: string) { open(id); }
         </span>
         </template>
         <span class="hdr-div" aria-hidden="true"></span>
+        <button v-if="dockEnabled" class="bell" data-tip="NEW SESSION" aria-label="New session" @click="setupOpen = true">
+          <i class="ti ti-plus"></i>
+        </button>
+        <!-- Claude service status: the icon's colour is the state, a dot marks news you haven't opened -->
+        <span class="status-wrap">
+          <button
+            class="bell status-btn"
+            :class="'st-' + statusLevel"
+            :data-tip="statusOpen ? undefined : statusTip"
+            :aria-label="'Claude service status: ' + statusTip.toLowerCase()"
+            :aria-expanded="statusOpen"
+            @click="toggleStatus"
+          >
+            <i class="ti ti-activity-heartbeat"></i>
+            <span v-if="statusNews" class="wn-dot st-dot"></span>
+          </button>
+          <div v-if="statusOpen" class="status-pop" :class="'st-' + statusLevel">
+            <div class="sp-h">
+              <i class="ti" :class="statusLevel === 'ok' ? 'ti-circle-check' : 'ti-alert-triangle'"></i>
+              <span>{{ statusLevel === "ok" ? "All Claude systems operational" : status?.description || "Claude service status" }}</span>
+            </div>
+            <a v-for="inc in status?.incidents ?? []" :key="inc.name" class="sp-inc" :href="inc.url" target="_blank" rel="noreferrer">
+              <span class="sp-inc-name">{{ inc.name }}</span>
+              <span class="sp-inc-st">{{ prettyStatus(inc.status) }} · {{ inc.impact }}</span>
+            </a>
+            <div v-if="status?.components.length" class="s-chips">
+              <span v-for="c in status.components" :key="c.name" class="s-badge" :style="{ color: statusColor(c.status), borderColor: statusColor(c.status) }">{{ c.name }} · {{ prettyStatus(c.status) }}</span>
+            </div>
+            <a class="sp-link" :href="status?.url ?? 'https://status.claude.com'" target="_blank" rel="noreferrer">
+              status.claude.com <i class="ti ti-external-link"></i>
+              <span v-if="status" class="sp-when">updated {{ new Date(status.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }}</span>
+            </a>
+          </div>
+        </span>
         <button class="bell wn-btn" data-tip="WHAT'S NEW" aria-label="What's new" @click="whatsnewOpen = true">
           <i class="ti ti-sparkles"></i>
           <span v-if="hasUnseen" class="wn-dot"></span>
         </button>
         <button class="bell help-btn" data-tip="HELP · READING THE BOARD" aria-label="Help" @click="helpOpen = true">?</button>
-        <a
-          class="bell coffee"
-          href="https://buymeacoffee.com/davidsaysthankyou"
-          target="_blank"
-          rel="noreferrer"
-          data-tip="BUY ME A COFFEE"
-          aria-label="Buy me a coffee"
-        >
-          <svg class="coffee-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="m20.216 6.415-.132-.666c-.119-.598-.388-1.163-1.001-1.379-.197-.069-.42-.098-.57-.241-.152-.143-.196-.366-.231-.572-.065-.378-.125-.756-.192-1.133-.057-.325-.102-.69-.25-.987-.195-.4-.597-.634-.996-.788a5.723 5.723 0 0 0-.626-.194c-1-.263-2.05-.36-3.077-.416a25.834 25.834 0 0 0-3.7.062c-.915.083-1.88.184-2.75.5-.318.116-.646.256-.888.501-.297.302-.393.77-.177 1.146.154.267.415.456.692.58.36.162.737.284 1.123.366 1.075.238 2.189.331 3.287.37 1.218.05 2.437.01 3.65-.118.299-.033.598-.073.896-.119.352-.054.578-.513.474-.834-.124-.383-.457-.531-.834-.473-.466.074-.96.108-1.382.146-1.177.08-2.358.082-3.536.006a22.228 22.228 0 0 1-1.157-.107c-.086-.01-.18-.025-.258-.036-.243-.036-.484-.08-.724-.13-.111-.027-.111-.185 0-.212h.005c.277-.06.557-.108.838-.147h.002c.131-.009.263-.032.394-.048a25.076 25.076 0 0 1 3.426-.12c.674.019 1.347.067 2.017.144l.228.031c.267.04.533.088.798.145.392.085.895.113 1.07.542.055.137.08.288.111.431l.319 1.484a.237.237 0 0 1-.199.284h-.003c-.037.006-.075.01-.112.015a36.704 36.704 0 0 1-4.743.295 37.059 37.059 0 0 1-4.699-.304c-.14-.017-.293-.042-.417-.06-.326-.048-.649-.108-.973-.161-.393-.065-.768-.032-1.123.161-.29.16-.527.404-.675.701-.154.316-.199.66-.267 1-.069.34-.176.707-.135 1.056.087.753.613 1.365 1.37 1.502a39.69 39.69 0 0 0 11.343.376.483.483 0 0 1 .535.53l-.071.697-1.018 9.907c-.041.41-.047.832-.125 1.237-.122.637-.553 1.028-1.182 1.171-.577.131-1.165.2-1.756.205-.656.004-1.31-.025-1.966-.022-.699.004-1.556-.06-2.095-.58-.475-.458-.54-1.174-.605-1.793l-.731-7.013-.322-3.094c-.037-.351-.286-.695-.678-.678-.336.015-.718.3-.678.679l.228 2.185.949 9.112c.147 1.344 1.174 2.068 2.446 2.272.742.12 1.503.144 2.257.156.966.016 1.942.053 2.892-.122 1.408-.258 2.465-1.198 2.616-2.657.34-3.332.683-6.663 1.024-9.995l.215-2.087a.484.484 0 0 1 .39-.426c.402-.078.787-.212 1.074-.518.455-.488.546-1.124.385-1.766zm-1.478.772c-.145.137-.363.201-.578.233-2.416.359-4.866.54-7.308.46-1.748-.06-3.477-.254-5.207-.498-.17-.024-.353-.055-.47-.18-.22-.236-.111-.71-.054-.995.052-.26.152-.609.463-.646.484-.057 1.046.148 1.526.22.577.088 1.156.159 1.737.212 2.48.226 5.002.19 7.472-.14.45-.06.899-.13 1.345-.21.399-.072.84-.206 1.08.206.166.281.188.657.162.974a.544.544 0 0 1-.169.364zm-6.159 3.9c-.862.37-1.84.788-3.109.788a5.884 5.884 0 0 1-1.569-.217l.877 9.004c.065.78.717 1.38 1.5 1.38 0 0 1.243.065 1.658.065.447 0 1.786-.065 1.786-.065.783 0 1.434-.6 1.499-1.38l.94-9.95a3.996 3.996 0 0 0-1.322-.238c-.826 0-1.491.284-2.26.613z"/></svg>
-        </a>
         <button class="bell" data-tip="SETTINGS" aria-label="Settings" @click="settingsOpen = true">
           <i class="ti ti-settings"></i>
         </button>
@@ -627,9 +698,12 @@ function onOpen(id: string) { open(id); }
       </div>
     </header>
 
+    <div class="work">
+    <div class="work-board" @click="onBoardClick">
     <FlightBoard
       v-if="flight"
       :lanes="lanes"
+      :narrow="dockEnabled"
       :now="now"
       :debug="debug"
       @set-note="onSet"
@@ -645,9 +719,11 @@ function onOpen(id: string) { open(id); }
 
     <div v-if="!flight" class="board">
       <!-- LEFT RAIL: MIA — every quiet, non-landed session (lost contact / dormant / done-ish) -->
-      <aside v-if="mia.length" class="mia-rail">
-        <div class="rail-h"><i class="ti ti-clock"></i> MIA — lost contact <span class="n">{{ mia.length }}</span></div>
-        <div v-fade class="rail-stack">
+      <aside v-if="mia.length" class="mia-rail" :class="{ folded: miaFolded }">
+        <button class="rail-h" :title="miaFolded ? 'Show MIA' : 'Fold MIA away'" @click="toggleMia">
+          <i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i><span class="rail-t">MIA — lost contact</span> <span class="n">{{ mia.length }}</span>
+        </button>
+        <div v-if="!miaFolded" v-fade class="rail-stack">
           <Strip v-for="a in mia" :key="a.id" :aircraft="a" :now="now" @set-note="onSet" @remove-note="onRemove" @land="onLand" @unland="onUnland" @open="onOpen" />
         </div>
       </aside>
@@ -689,6 +765,18 @@ function onOpen(id: string) { open(id); }
         </div>
       </div>
     </div>
+    </div>
+    <div v-if="dockEnabled" class="term-dock" :style="{ width: termW + 'px' }">
+      <div class="term-grip" title="Drag to resize" @pointerdown.prevent="dragTerm"></div>
+      <NewSession v-if="setupOpen" :accounts="accountIds" @close="setupOpen = false" />
+      <TerminalPanel v-else-if="termId" :id="termId" :aircraft="termAircraft" @close="termId = null" />
+      <div v-else class="dock-empty">
+        <img :src="logoUrl" class="dock-logo" alt="" />
+        <p>Click a strip with the Session Controller mark to open its terminal here, or start a new session.</p>
+        <button class="dock-new" @click="setupOpen = true"><i class="ti ti-plus"></i> New session</button>
+      </div>
+    </div>
+    </div>
 
     <Settings
       v-if="settingsOpen"
@@ -714,7 +802,21 @@ function onOpen(id: string) { open(id); }
 </template>
 
 <style scoped>
-.wrap { height: 100dvh; max-width: 1600px; margin: 0 auto; padding: 14px 16px 16px; display: flex; flex-direction: column; overflow: hidden; }
+/* header and banners span the window; the board alone keeps its max width */
+.wrap { height: 100dvh; padding: 14px 16px 16px; display: flex; flex-direction: column; overflow: hidden; }
+.work { flex: 1; min-height: 0; width: 100%; max-width: 1600px; margin: 0 auto; display: flex; gap: 12px; }
+/* the terminal docks beside the board: use the whole window, Holding gets narrower */
+.docked .work { max-width: none; }
+.docked .lanes { grid-template-columns: 1fr 1fr; }
+.work-board { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.term-dock { flex: none; position: relative; display: flex; flex-direction: column; min-height: 0; padding-top: 12px; }
+.term-dock > .tp, .term-dock > .ns-panel, .term-dock > .dock-empty { flex: 1; }
+.dock-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; border: 0.5px dashed var(--border); border-radius: 10px; background: rgba(255, 255, 255, 0.012); text-align: center; }
+.dock-logo { width: 56px; height: 56px; opacity: 0.5; }
+.dock-empty p { margin: 0; max-width: 300px; font-size: 12px; line-height: 1.5; color: var(--text-faint); }
+.dock-new { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 7px; border: 0.5px solid var(--green); background: none; color: var(--green); font-size: 12.5px; cursor: pointer; }
+.dock-new:hover { background: rgba(63, 185, 80, 0.08); }
+.term-grip { position: absolute; left: -8px; top: 12px; bottom: 0; width: 8px; cursor: col-resize; }
 
 /* Claude service-status banner (only shown when something is not operational) */
 .status-bar { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; text-decoration: none; margin-bottom: 8px; padding: 6px 12px; border-radius: 8px; font-size: 12px; border: 0.5px solid; }
@@ -807,6 +909,26 @@ header { flex: none; display: flex; align-items: center; justify-content: space-
 .bell { all: unset; cursor: pointer; display: inline-flex; align-items: center; padding: 3px; border-radius: 6px; color: var(--text-faint); font-size: 14px; }
 .bell:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-dim); }
 .bell.on { color: var(--amber); }
+.status-wrap { position: relative; display: inline-flex; }
+.status-btn { position: relative; }
+.status-btn.st-ok { color: color-mix(in srgb, var(--green) 70%, var(--text-faint)); }
+.status-btn.st-maint { color: var(--blue); }
+.status-btn.st-minor { color: var(--amber); }
+.status-btn.st-major { color: var(--red); }
+.status-btn.st-major .st-dot { background: var(--red); box-shadow: 0 0 5px color-mix(in srgb, var(--red) 70%, transparent); }
+.status-pop { position: absolute; top: calc(100% + 8px); right: -8px; z-index: 50; width: 340px; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--panel); border: 0.5px solid var(--border); border-radius: 10px; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.5); font-size: 12px; }
+.sp-h { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-hi); }
+.status-pop.st-ok .sp-h i { color: var(--green); }
+.status-pop.st-maint .sp-h i { color: var(--blue); }
+.status-pop.st-minor .sp-h i { color: var(--amber); }
+.status-pop.st-major .sp-h i { color: var(--red); }
+.sp-inc { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 7px; background: rgba(255, 255, 255, 0.03); text-decoration: none; }
+.sp-inc:hover { background: rgba(255, 255, 255, 0.06); }
+.sp-inc-name { color: var(--text); line-height: 1.4; }
+.sp-inc-st { font-size: 11px; color: var(--text-faint); }
+.sp-link { display: flex; align-items: center; gap: 5px; color: var(--blue); text-decoration: none; font-size: 11.5px; }
+.sp-link:hover { text-decoration: underline; }
+.sp-when { margin-left: auto; color: var(--text-faint); }
 .wn-btn { position: relative; }
 .wn-dot { position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 5px color-mix(in srgb, var(--amber) 70%, transparent); }
 
@@ -854,8 +976,6 @@ header { flex: none; display: flex; align-items: center; justify-content: space-
 /* rightmost icon: anchor the tooltip to the right so it can't spill off-screen */
 .bell[data-tip].tip-right::after { left: auto; right: 0; transform: translateX(0) translateY(3px); }
 .bell[data-tip].tip-right:hover::after { transform: translateX(0) translateY(0); }
-.coffee:hover { background: rgba(255, 221, 0, 0.14); color: #ffdd00; }
-.coffee-icon { display: block; }
 /* help "?" is text, not a glyph — the font lacks a plain question mark, and the circled
    variants render the mark too small to read at this size */
 .help-btn { font-size: 15px; font-weight: 700; line-height: 1; width: 20px; justify-content: center; }
@@ -863,6 +983,10 @@ header { flex: none; display: flex; align-items: center; justify-content: space-
 /* board: MIA rail on the left, everything else in the main column */
 .board { flex: 1; min-height: 0; display: flex; gap: 12px; padding-top: 12px; }
 .mia-rail { flex: none; width: 234px; display: flex; flex-direction: column; min-height: 0; border: 0.5px dashed var(--border); border-radius: 10px; padding: 8px; background: rgba(255,255,255,0.012); }
+.mia-rail .rail-h { background: none; border: none; padding: 0; cursor: pointer; font-family: inherit; text-align: left; }
+.mia-rail.folded { width: 34px; padding: 8px 4px; align-items: center; }
+.mia-rail.folded .rail-h { flex-direction: column; gap: 8px; }
+.mia-rail.folded .rail-t { writing-mode: vertical-rl; transform: rotate(180deg); }
 .rail-h { flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--gray); margin-bottom: 8px; }
 .rail-h .n { color: var(--text-faint); font-weight: 400; }
 .rail-stack { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }

@@ -84,6 +84,14 @@ export interface Aircraft {
   /** install status for the strip's repo (null = not a git repo) — drives the Install button */
   devInstall?: { running: boolean; code: number | null; at: number } | null;
   offline?: boolean;
+  /** started in (or moved into) Session Controller's own terminal */
+  inApp?: boolean;
+  /** that terminal still runs */
+  appLive?: boolean;
+  /** where the session runs or last ran: "app", "desktop", or a host kind ("iterm", "jetbrains", …) */
+  host?: string | null;
+  /** its process runs right now in a terminal other than ours */
+  runsElsewhere?: boolean;
 }
 
 /** tokens behind a cost figure, split by how each kind is priced */
@@ -105,7 +113,7 @@ export interface CostSummary {
 }
 
 /** a Settings row other views can link to (Help) — Settings scrolls to and highlights it */
-export type SettingKey = "dormant" | "landedKeep" | "autoLand" | "reopenBranch" | "itermLayout" | "sections";
+export type SettingKey = "dormant" | "landedKeep" | "autoLand" | "reopenBranch" | "itermLayout" | "embeddedSessions" | "accounts" | "sections";
 
 export type Lane = "inflight" | "mia" | "holding" | "parked" | "cold" | "landed";
 

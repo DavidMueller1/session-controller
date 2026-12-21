@@ -4,6 +4,7 @@ import staticPlugin from "@fastify/static";
 import websocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { ACCOUNTS, DEFAULT_ACCOUNT, accountById } from "./accounts.js";
+import { setupAppSessions } from "./appSessions.js";
 import { CONFIG } from "./config.js";
 import { DevRunner } from "./devRunner.js";
 import { DevServerScanner } from "./devServers.js";
@@ -195,13 +196,16 @@ async function main(): Promise<void> {
       .filter((s) => !live.has(s.id) && !superseded.has(s.id))
       .map((s) => ({ ...s, state: offlineState(s), offline: true }));
   }
-  const baseList = (): DiscoveredSession[] => [...engine.aircraft(), ...offlineSessions()];
+  const baseList = (): DiscoveredSession[] => {
+    const known = [...engine.aircraft(), ...offlineSessions()];
+    return [...known, ...appSessions.pending(new Set(known.map((a) => a.id)))];
+  };
   // Only landed strips leave the board: the newest `landedKeep` landings stay (a noted one
   // always does). Everything else stays until you land it.
   const landedAtOf = (a: DiscoveredSession): number =>
     landed.get(a.id) ?? Math.max(0, ...(a.supersedes ?? []).map((id) => landed.get(id) ?? 0));
   const fullList = (): DiscoveredSession[] => {
-    const list = decorate(baseList());
+    const list = decorate(baseList()).map(appSessions.decorate);
     const kept = new Set(
       list
         .filter((a) => a.landed && !a.note)
@@ -220,6 +224,7 @@ async function main(): Promise<void> {
     }
   };
   const pushUpdate = () => broadcast({ type: "update", ts: Date.now(), aircraft: fullList() });
+  const appSessions = setupAppSessions(app, { engine, store, list: () => fullList(), push: pushUpdate });
 
   // Backfill the lifetime ledger in the background — the first run over a long history
   // reads a lot of AV-scanned files, so it must never block the board coming up. After
@@ -350,7 +355,8 @@ async function main(): Promise<void> {
   let autoLanded = store.getAutoLanded();
   function autoLandTrigger(a: DiscoveredSession): string | null {
     if (autoLand === "merged") return a.pr?.state === "MERGED" && a.state !== "working" ? `pr#${a.pr.number}` : null;
-    if (autoLand === "closed") return a.state === "suspected-done" ? `closed@${a.lastActivityAt ?? 0}` : null;
+    // a session in our own terminal is a conversation: its process closing doesn't finish it
+    if (autoLand === "closed") return a.state === "suspected-done" && !appSessions.owns(a.id) ? `closed@${a.lastActivityAt ?? 0}` : null;
     return null;
   }
   function autoLandSessions(list: DiscoveredSession[]): boolean {
@@ -483,6 +489,7 @@ async function main(): Promise<void> {
       }
       const pid = engine.registryEntry(a.id)?.pid;
       if (!pid) continue; // not live yet — leave unprobed so we retry once it is
+      if (appSessions.pty.ownsPid(pid)) continue; // runs in our own terminal
       hostProbed.add(a.id);
       const host = await detectSessionHost(pid);
       if (host) store.setHost(a.id, host.kind, host.bin ?? null);
@@ -493,6 +500,7 @@ async function main(): Promise<void> {
   engine.on("update", (list: DiscoveredSession[]) => {
     store.syncSessions(list);
     void persistLiveHosts(list);
+    void appSessions.track(list);
     void reopenBranchParents(list);
     // fold each compacted predecessor's note/landed onto its live continuation and retire
     // its persisted row (so it can't come back as an offline strip). Idempotent per tick.
@@ -675,9 +683,15 @@ async function main(): Promise<void> {
     return { ok: true, id: req.params.id, landed: false };
   });
 
-  const settingsMsg = () => ({ autoLand, dormantHours: CONFIG.dormantMs / 3_600_000, landedKeep, reopenBranchParent, rememberLayout });
+  // run Claude sessions inside Session Controller: reserves the board's right side for their terminal
+  let embeddedSessions = store.getSetting("embeddedSessions") !== "0";
+  const settingsMsg = () => ({ autoLand, dormantHours: CONFIG.dormantMs / 3_600_000, landedKeep, reopenBranchParent, rememberLayout, embeddedSessions });
   app.get("/api/settings", async () => settingsMsg());
-  app.put<{ Body: { autoLand?: AutoLand; dormantHours?: number; landedKeep?: number; reopenBranchParent?: boolean; rememberLayout?: boolean } }>("/api/settings", async (req) => {
+  app.put<{ Body: { autoLand?: AutoLand; dormantHours?: number; landedKeep?: number; reopenBranchParent?: boolean; rememberLayout?: boolean; embeddedSessions?: boolean } }>("/api/settings", async (req) => {
+    if (typeof req.body?.embeddedSessions === "boolean") {
+      embeddedSessions = req.body.embeddedSessions;
+      store.setSetting("embeddedSessions", embeddedSessions ? "1" : "0");
+    }
     if (typeof req.body?.reopenBranchParent === "boolean") {
       reopenBranchParent = req.body.reopenBranchParent;
       store.setSetting("reopenBranchParent", reopenBranchParent ? "1" : "0");

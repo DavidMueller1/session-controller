@@ -272,4 +272,12 @@ export interface DiscoveredSession {
   /** predecessor session ids this aircraft supersedes (a compaction chain, newest-last
    *  excluded). Set by correlate; the server folds their note/landed onto this flight. */
   supersedes?: string[];
+  /** started in (or moved into) Session Controller's own terminal — the strip opens it there */
+  inApp?: boolean;
+  /** that terminal still runs */
+  appLive?: boolean;
+  /** where the session runs or last ran: "app", "desktop", or a host kind ("iterm", "jetbrains", …) */
+  host?: string | null;
+  /** its process runs right now in a terminal other than ours */
+  runsElsewhere?: boolean;
 }

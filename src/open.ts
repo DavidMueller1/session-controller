@@ -5,8 +5,8 @@ const exec = promisify(execFile);
 
 // An app we launch inherits our env. When the backend runs inside a Claude session (dev:solo),
 // CLAUDE_CODE_CHILD_SESSION would reach iTerm and turn off transcript saving in every tab.
-const launchEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([k]) => !k.startsWith("CLAUDE_CODE_") && k !== "CLAUDECODE"),
+export const launchEnv: Record<string, string> = Object.fromEntries(
+  Object.entries(process.env).filter((e): e is [string, string] => e[1] != null && !e[0].startsWith("CLAUDE_CODE_") && e[0] !== "CLAUDECODE"),
 );
 export const launch = (cmd: string, args: string[]) => exec(cmd, args, { env: launchEnv });
 
@@ -371,4 +371,48 @@ export async function openAircraft(t: OpenTarget): Promise<OpenResult & { host?:
 
   // Nothing known — do NOT guess an app. A surprise window is worse than no jump.
   return { ok: false, action: "unknown-host", detail: root ?? undefined };
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * End a CLI session in its terminal so it can continue elsewhere: SIGTERM lets Claude Code shut
+ * down cleanly (SessionEnd hooks run), then its iTerm pane is closed. False if it didn't exit.
+ */
+export async function endTerminalSession(pid: number): Promise<boolean> {
+  const host = await detectHost(pid);
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    return !alive(pid);
+  }
+  for (let i = 0; i < 60 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+  if (alive(pid)) return false;
+  if (host.kind === "iterm" && host.tty) {
+    const t = asLiteral(host.tty);
+    await launch("osascript", [
+      "-e",
+      `tell application id "com.googlecode.iterm2"
+        repeat with w in windows
+          repeat with tb in tabs of w
+            repeat with s in sessions of tb
+              if tty of s is "${t}" then
+                close s
+                return "ok"
+              end if
+            end repeat
+          end repeat
+        end repeat
+      end tell
+      return "miss"`,
+    ]).catch(() => undefined);
+  }
+  return true;
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { dockEnabled, showTerminal } from "../appTerm";
 import { computed, onMounted, ref } from "vue";
-import { devUrl } from "../format";
+import { accountTag, devUrl } from "../format";
 import { fetchLayout, savedWhen } from "../itermLayout";
 import type { SettingKey } from "../types";
 
@@ -60,11 +61,12 @@ const landedKeep = ref<number | null>(null);
 const reopenBranch = ref(false);
 const rememberLayout = ref(true);
 const layoutSavedAt = ref<number | null>(null);
-type ServerSettings = { autoLand?: AutoLand; dormantHours?: number; landedKeep?: number; reopenBranchParent?: boolean; rememberLayout?: boolean };
+type ServerSettings = { autoLand?: AutoLand; dormantHours?: number; landedKeep?: number; reopenBranchParent?: boolean; rememberLayout?: boolean; embeddedSessions?: boolean };
 function applySettings(d: ServerSettings) {
   autoLand.value = d.autoLand ?? null;
   reopenBranch.value = !!d.reopenBranchParent;
   rememberLayout.value = d.rememberLayout !== false;
+  dockEnabled.value = d.embeddedSessions !== false;
   dormantHours.value = d.dormantHours ?? null;
   landedKeep.value = d.landedKeep ?? null;
 }
@@ -91,6 +93,10 @@ function toggleReopenBranch() {
   reopenBranch.value = !reopenBranch.value;
   void putSettings({ reopenBranchParent: reopenBranch.value });
 }
+function toggleEmbedded() {
+  dockEnabled.value = !dockEnabled.value;
+  void putSettings({ embeddedSessions: dockEnabled.value });
+}
 function toggleRememberLayout() {
   rememberLayout.value = !rememberLayout.value;
   void putSettings({ rememberLayout: rememberLayout.value });
@@ -98,6 +104,40 @@ function toggleRememberLayout() {
 onMounted(async () => {
   layoutSavedAt.value = (await fetchLayout())?.at ?? null;
 });
+
+// Claude accounts: each ~/.claude[-<name>] login. Adding one or logging in opens Claude in the
+// session dock, where its onboarding (or /login) takes the sign-in.
+interface ClaudeAccount { id: string; dir: string; email: string | null; org: string | null; hooks: boolean }
+const accounts = ref<ClaudeAccount[]>([]);
+const newAccount = ref("");
+const accountBusy = ref(false);
+const accountError = ref<string | null>(null);
+async function loadAccounts() {
+  try {
+    accounts.value = ((await (await fetch("/api/accounts")).json()) as { accounts: ClaudeAccount[] }).accounts;
+  } catch {
+    /* keep the list */
+  }
+}
+onMounted(loadAccounts);
+async function accountCall(url: string, body?: unknown) {
+  accountBusy.value = true;
+  accountError.value = null;
+  try {
+    const r = (await (await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })).json()) as { ok: boolean; id?: string; error?: string };
+    if (!r.ok || !r.id) accountError.value = r.error ?? "That didn't work";
+    else {
+      newAccount.value = "";
+      showTerminal(r.id);
+      emit("close");
+    }
+  } catch {
+    accountError.value = "Session Controller is not reachable";
+  }
+  accountBusy.value = false;
+}
+const addAccount = () => newAccount.value.trim() && accountCall("/api/accounts", { name: newAccount.value.trim() });
+const loginAccount = (id: string) => accountCall(`/api/accounts/${encodeURIComponent(id)}/login`);
 function setDormant(h: number) {
   dormantHours.value = h;
   void putSettings({ dormantHours: h });
@@ -147,7 +187,7 @@ function restartServer() {
   }
 }
 function quitApp() {
-  if (confirm("Quit Session Controller? The menu-bar app and its server will exit.")) appCmd("quit");
+  if (confirm("Quit Session Controller? The menu-bar app and its server will exit. Sessions running here that wait for you are closed and pick up again when you open them; ones still working finish in the background.")) appCmd("quit");
 }
 onMounted(loadAppState);
 onMounted(loadSettings);
@@ -256,6 +296,35 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
             <i class="ti ti-git-fork"></i> {{ reopenBranch ? "On" : "Off" }}
           </button>
         </div>
+        <div class="s-pref" data-setting="embeddedSessions">
+          <span class="s-plabel">
+            Run sessions in Session Controller
+            <span class="s-sub">Keeps the right side for their terminal</span>
+          </span>
+          <button class="s-toggle" :class="{ on: dockEnabled }" @click="toggleEmbedded">
+            <i class="ti ti-layout-sidebar-right"></i> {{ dockEnabled ? "On" : "Off" }}
+          </button>
+        </div>
+        <div class="s-pref s-accounts" data-setting="accounts">
+          <span class="s-plabel">
+            Claude accounts
+            <span class="s-sub">Each login keeps its own sessions, plan and settings</span>
+          </span>
+        </div>
+        <div v-for="a in accounts" :key="a.id" class="s-acct-row">
+          <span class="s-acct-tag" :class="{ def: a.id === 'default' }">{{ accountTag(a.id) ?? "DEFAULT" }}</span>
+          <span class="s-acct-who" :title="a.dir">
+            <template v-if="a.email">{{ a.email }}<span v-if="a.org" class="s-acct-org"> · {{ a.org }}</span></template>
+            <span v-else class="s-acct-org">not logged in</span>
+          </span>
+          <span v-if="!a.hooks" class="s-acct-warn" title="Session Controller's hooks are missing in this account; logging in wires them">hooks missing</span>
+          <button class="s-link-btn" :disabled="accountBusy" @click="loginAccount(a.id)">{{ a.email ? "Switch login…" : "Log in…" }}</button>
+        </div>
+        <form class="s-acct-add" @submit.prevent="addAccount">
+          <input v-model="newAccount" class="mono" spellcheck="false" autocomplete="off" placeholder="new account name, e.g. privat" maxlength="32" aria-label="New account name" />
+          <button type="submit" class="s-toggle" :disabled="accountBusy || !newAccount.trim()"><i class="ti ti-user-plus"></i> Add account</button>
+        </form>
+        <div v-if="accountError" class="s-acct-err">{{ accountError }}</div>
         <div class="s-pref" data-setting="itermLayout">
           <span class="s-plabel">
             Remember the iTerm layout
@@ -380,6 +449,11 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
           <span class="s-saved" :class="{ show: savedKey === r.key }"><i class="ti ti-check"></i> saved</span>
         </div>
       </div>
+
+      <a class="s-coffee" href="https://buymeacoffee.com/davidsaysthankyou" target="_blank" rel="noreferrer">
+        <svg class="s-coffee-icon" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="m20.216 6.415-.132-.666c-.119-.598-.388-1.163-1.001-1.379-.197-.069-.42-.098-.57-.241-.152-.143-.196-.366-.231-.572-.065-.378-.125-.756-.192-1.133-.057-.325-.102-.69-.25-.987-.195-.4-.597-.634-.996-.788a5.723 5.723 0 0 0-.626-.194c-1-.263-2.05-.36-3.077-.416a25.834 25.834 0 0 0-3.7.062c-.915.083-1.88.184-2.75.5-.318.116-.646.256-.888.501-.297.302-.393.77-.177 1.146.154.267.415.456.692.58.36.162.737.284 1.123.366 1.075.238 2.189.331 3.287.37 1.218.05 2.437.01 3.65-.118.299-.033.598-.073.896-.119.352-.054.578-.513.474-.834-.124-.383-.457-.531-.834-.473-.466.074-.96.108-1.382.146-1.177.08-2.358.082-3.536.006a22.228 22.228 0 0 1-1.157-.107c-.086-.01-.18-.025-.258-.036-.243-.036-.484-.08-.724-.13-.111-.027-.111-.185 0-.212h.005c.277-.06.557-.108.838-.147h.002c.131-.009.263-.032.394-.048a25.076 25.076 0 0 1 3.426-.12c.674.019 1.347.067 2.017.144l.228.031c.267.04.533.088.798.145.392.085.895.113 1.07.542.055.137.08.288.111.431l.319 1.484a.237.237 0 0 1-.199.284h-.003c-.037.006-.075.01-.112.015a36.704 36.704 0 0 1-4.743.295 37.059 37.059 0 0 1-4.699-.304c-.14-.017-.293-.042-.417-.06-.326-.048-.649-.108-.973-.161-.393-.065-.768-.032-1.123.161-.29.16-.527.404-.675.701-.154.316-.199.66-.267 1-.069.34-.176.707-.135 1.056.087.753.613 1.365 1.37 1.502a39.69 39.69 0 0 0 11.343.376.483.483 0 0 1 .535.53l-.071.697-1.018 9.907c-.041.41-.047.832-.125 1.237-.122.637-.553 1.028-1.182 1.171-.577.131-1.165.2-1.756.205-.656.004-1.31-.025-1.966-.022-.699.004-1.556-.06-2.095-.58-.475-.458-.54-1.174-.605-1.793l-.731-7.013-.322-3.094c-.037-.351-.286-.695-.678-.678-.336.015-.718.3-.678.679l.228 2.185.949 9.112c.147 1.344 1.174 2.068 2.446 2.272.742.12 1.503.144 2.257.156.966.016 1.942.053 2.892-.122 1.408-.258 2.465-1.198 2.616-2.657.34-3.332.683-6.663 1.024-9.995l.215-2.087a.484.484 0 0 1 .39-.426c.402-.078.787-.212 1.074-.518.455-.488.546-1.124.385-1.766zm-1.478.772c-.145.137-.363.201-.578.233-2.416.359-4.866.54-7.308.46-1.748-.06-3.477-.254-5.207-.498-.17-.024-.353-.055-.47-.18-.22-.236-.111-.71-.054-.995.052-.26.152-.609.463-.646.484-.057 1.046.148 1.526.22.577.088 1.156.159 1.737.212 2.48.226 5.002.19 7.472-.14.45-.06.899-.13 1.345-.21.399-.072.84-.206 1.08.206.166.281.188.657.162.974a.544.544 0 0 1-.169.364zm-6.159 3.9c-.862.37-1.84.788-3.109.788a5.884 5.884 0 0 1-1.569-.217l.877 9.004c.065.78.717 1.38 1.5 1.38 0 0 1.243.065 1.658.065.447 0 1.786-.065 1.786-.065.783 0 1.434-.6 1.499-1.38l.94-9.95a3.996 3.996 0 0 0-1.322-.238c-.826 0-1.491.284-2.26.613z"/></svg>
+        Session Controller saving you time? Buy me a coffee
+      </a>
       </div>
     </div>
   </div>
@@ -412,7 +486,20 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
 
 /* Preferences (board view + notifications), moved out of the header */
 .s-prefs { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-bottom: 0.5px solid var(--border-soft); }
+.s-coffee { display: flex; width: fit-content; align-items: center; gap: 7px; margin: 20px auto 16px; padding: 7px 14px; border-radius: 8px; border: 0.5px solid var(--border); color: var(--text-dim); font-size: 12px; text-decoration: none; }
+.s-coffee:hover { color: #ffdd00; border-color: rgba(255, 221, 0, 0.4); background: rgba(255, 221, 0, 0.08); }
+.s-coffee-icon { display: block; flex: none; }
 .s-pref { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.s-acct-row { display: flex; align-items: center; gap: 10px; padding: 2px 0 2px 2px; font-size: 12px; }
+.s-acct-tag { flex: none; min-width: 58px; text-align: center; color: var(--acct); box-shadow: inset 0 0 0 0.5px var(--acct); border-radius: 4px; padding: 0 5px; font: 600 9.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
+.s-acct-tag.def { color: var(--text-dim); box-shadow: inset 0 0 0 0.5px var(--border); }
+.s-acct-who { flex: 1; min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-acct-org { color: var(--text-faint); }
+.s-acct-warn { flex: none; font-size: 11px; color: var(--amber); }
+.s-acct-add { display: flex; gap: 8px; align-items: center; }
+.s-acct-add input { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 7px; border: 0.5px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; }
+.s-acct-add input:focus { outline: none; border-color: var(--blue); }
+.s-acct-err { font-size: 11.5px; color: var(--red); }
 .s-plabel { font-size: 12.5px; color: var(--text); }
 .s-sub { display: block; margin-top: 2px; font-size: 11px; color: var(--text-faint); }
 .s-link-btn { all: unset; cursor: pointer; color: var(--blue); }

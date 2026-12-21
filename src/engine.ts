@@ -518,8 +518,13 @@ export class Engine extends EventEmitter {
   }
 
   /** live source dirs, split by how fast they need polling */
-  private static readonly LIVE_ROOTS = [CONFIG.hookStateDir, ...ACCOUNTS.map((a) => a.sessionsDir)]; // tiny + latency-sensitive
-  private static readonly FILE_ROOTS = [...ACCOUNTS.map((a) => a.projectsDir), ...CONFIG.desktopSessionDirs]; // big transcript trees
+  // getters: an account added at runtime is watched from the next poll on
+  private static get LIVE_ROOTS() {
+    return [CONFIG.hookStateDir, ...ACCOUNTS.map((a) => a.sessionsDir)]; // tiny + latency-sensitive
+  }
+  private static get FILE_ROOTS() {
+    return [...ACCOUNTS.map((a) => a.projectsDir), ...CONFIG.desktopSessionDirs]; // big transcript trees
+  }
 
   /** re-derive every state now, e.g. after a threshold setting changed */
   rederive(): void {

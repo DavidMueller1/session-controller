@@ -102,3 +102,20 @@ export function formatTokens(n: number): string {
   if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`;
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
+
+/** the Claude logo, inline (it takes currentColor) */
+export const CLAUDE_MARK = `<svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true" style="display:block"><path fill="currentColor" d="m19.6 66.5 19.7-11 .3-1-.3-.5h-1l-3.3-.2-11.2-.3L14 53l-9.5-.5-2.4-.5L0 49l.2-1.5 2-1.3 2.9.2 6.3.5 9.5.6 6.9.4L38 49.1h1.6l.2-.7-.5-.4-.4-.4L29 41l-10.6-7-5.6-4.1-3-2-1.5-2-.6-4.2 2.7-3 3.7.3.9.2 3.7 2.9 8 6.1L37 36l1.5 1.2.6-.4.1-.3-.7-1.1L33 25l-6-10.4-2.7-4.3-.7-2.6c-.3-1-.4-2-.4-3l3-4.2L28 0l4.2.6L33.8 2l2.6 6 4.1 9.3L47 29.9l2 3.8 1 3.4.3 1h.7v-.5l.5-7.2 1-8.7 1-11.2.3-3.2 1.6-3.8 3-2L61 2.6l2 2.9-.3 1.8-1.1 7.7L59 27.1l-1.5 8.2h.9l1-1.1 4.1-5.4 6.9-8.6 3-3.5L77 13l2.3-1.8h4.3l3.1 4.7-1.4 4.9-4.4 5.6-3.7 4.7-5.3 7.1-3.2 5.7.3.4h.7l12-2.6 6.4-1.1 7.6-1.3 3.5 1.6.4 1.6-1.4 3.4-8.2 2-9.6 2-14.3 3.3-.2.1.2.3 6.4.6 2.8.2h6.8l12.6 1 3.3 2 1.9 2.7-.3 2-5.1 2.6-6.8-1.6-16-3.8-5.4-1.3h-.8v.4l4.6 4.5 8.3 7.5L89 80.1l.5 2.4-1.3 2-1.4-.2-9.2-7-3.6-3-8-6.8h-.5v.7l1.8 2.7 9.8 14.7.5 4.5-.7 1.4-2.6 1-2.7-.6-5.8-8-6-9-4.7-8.2-.5.4-2.9 30.2-1.3 1.5-3 1.2-2.5-2-1.4-3 1.4-6.2 1.6-8 1.3-6.4 1.2-7.9.7-2.6v-.2H49L43 72l-9 12.3-7.2 7.6-1.7.7-3-1.5.3-2.8L24 86l10-12.8 6-7.9 4-4.6-.1-.5h-.3L17.2 77.4l-4.7.6-2-2 .2-3 1-1 8-5.5Z"/></svg>`;
+
+/** the Session Controller logo (web/public/logo.svg), inline so it takes currentColor */
+export const SC_MARK = `<svg viewBox="0 0 1600 1600" fill="currentColor" aria-hidden="true" style="display:block"><polygon points="1276.73 384.36 1182.44 745.15 417.56 745.15 323.27 384.36 532.36 384.36 576.57 538.14 595.38 603.57 1037.04 603.57 1047.39 538.14 634.94 538.14 590.73 384.36 496.92 56.28 1103.06 56.28 1027.96 318.94 800 318.94 800 384.36 1276.73 384.36"/><polygon points="1142.98 785.56 1100.66 956.82 721.1 956.82 800 1201.69 800 1372.45 967.09 1372.45 968.21 1543.72 631.77 1543.72 634.04 1201.69 555.14 956.82 499.34 956.82 457 785.56 1142.98 785.56"/></svg>`;
+
+/** the mini host indicator on a strip: where its session runs or last ran */
+export function hostMeta(host: string | null | undefined): { icon: string | null; svg: string | null; label: string } | null {
+  if (!host) return null;
+  if (host === "app") return { icon: null, svg: SC_MARK, label: "Runs in Session Controller" };
+  if (host === "desktop") return { icon: null, svg: CLAUDE_MARK, label: "Claude desktop app" };
+  if (host === "iterm") return { icon: "ti-terminal-2", svg: null, label: "iTerm" };
+  if (host === "jetbrains") return { icon: "ti-code", svg: null, label: "PhpStorm / JetBrains IDE" };
+  const names: Record<string, string> = { terminal: "Terminal", warp: "Warp", ghostty: "Ghostty", kitty: "kitty", wezterm: "WezTerm", alacritty: "Alacritty" };
+  return { icon: "ti-terminal", svg: null, label: names[host] ?? host };
+}

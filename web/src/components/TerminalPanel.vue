@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import Terminal from "./Terminal.vue";
+import type { Aircraft } from "../types";
+import { STATE, projectName } from "../format";
+import { moveHere, resumeHere, sessionUrl } from "../appTerm";
+
+const props = defineProps<{ id: string; aircraft?: Aircraft | null; page?: boolean }>();
+const emit = defineEmits<{ close: [] }>();
+
+const status = ref<"connecting" | "live" | "ended" | "gone">("connecting");
+// bumped to remount the terminal once the session was started again
+const gen = ref(0);
+const busy = ref(false);
+const error = ref<string | null>(null);
+// An app session is a conversation, not a process: opening one whose process is gone (closed,
+// app quit, restart) resumes it right away. One you close while watching it waits for "Continue".
+let sawLive = false;
+let autoTried = false;
+watch(
+  () => props.id,
+  () => {
+    error.value = null;
+    status.value = "connecting";
+    sawLive = false;
+    autoTried = false;
+  },
+);
+function onStatus(s: typeof status.value) {
+  status.value = s;
+  if (s === "live") sawLive = true;
+}
+watch(
+  [status, () => props.aircraft?.inApp],
+  ([s, inApp]) => {
+    if ((s === "ended" || s === "gone") && inApp && !sawLive && !autoTried) {
+      autoTried = true;
+      void resume();
+    }
+  },
+);
+
+// a session that ended before its first prompt drops off the board: keep showing its name
+const lastTitle = ref<string | null>(null);
+watch(
+  () => props.aircraft?.title,
+  (t) => t && (lastTitle.value = t),
+  { immediate: true },
+);
+const title = computed(() => props.aircraft?.title || lastTitle.value || "Session");
+const meta = computed(() => (props.aircraft ? STATE[props.aircraft.state] : null));
+
+async function resume() {
+  busy.value = true;
+  error.value = await (props.aircraft?.runsElsewhere ? moveHere(props.id, false) : resumeHere(props.id, false));
+  busy.value = false;
+  if (!error.value) gen.value++;
+}
+</script>
+
+<template>
+  <section class="tp" :class="{ page }">
+    <header class="tp-h">
+      <span class="tp-dot" :style="{ background: meta?.color ?? 'var(--text-faint)' }"></span>
+      <span class="tp-title">{{ title }}</span>
+      <span v-if="aircraft?.project" class="tp-proj mono" :title="aircraft.project">{{ projectName(aircraft.project) }}</span>
+      <span v-if="aircraft?.branch" class="tp-proj mono" :title="aircraft.branch"><i class="ti ti-git-branch"></i> {{ aircraft.branch }}</span>
+      <span v-if="meta" class="tp-state" :style="{ color: meta.color }">{{ meta.label }}</span>
+      <span class="tp-sp"></span>
+      <a v-if="!page" class="tp-btn" :href="sessionUrl(id)" target="_blank" title="Open in a new tab"><i class="ti ti-external-link"></i></a>
+      <a v-else class="tp-btn" href="/" title="Back to the board"><i class="ti ti-layout-board"></i></a>
+      <button v-if="!page" class="tp-btn" aria-label="Close terminal" title="Close (the session keeps running)" @click="emit('close')"><i class="ti ti-x"></i></button>
+    </header>
+    <Terminal :id="id" :key="id + ':' + gen" autofocus @status="onStatus" />
+    <div v-if="status === 'ended' || status === 'gone'" class="tp-end">
+      <span v-if="busy && aircraft?.inApp">Picking the conversation back up…</span>
+      <span v-else-if="aircraft?.inApp">Claude was closed. The conversation stays here.</span>
+      <span v-else>{{ status === "ended" ? "Session ended." : "This session isn't running in Session Controller." }}</span>
+      <button class="tp-resume" :disabled="busy" @click="resume">
+        <i class="ti ti-player-play"></i>{{ busy ? "Starting…" : aircraft?.inApp ? "Continue" : aircraft?.runsElsewhere ? "Move here" : "Resume here" }}
+      </button>
+      <span v-if="error" class="tp-err">{{ error }}</span>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.tp { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #0c1016; border: 0.5px solid var(--border); border-radius: 10px; overflow: hidden; }
+.tp.page { border: none; border-radius: 0; height: 100dvh; }
+.tp-h { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--panel); border-bottom: 0.5px solid var(--border); font-size: 12px; }
+.tp-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.tp-title { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-proj { color: var(--text-faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tp-state { font-size: 11px; white-space: nowrap; }
+.tp-sp { flex: 1; }
+.tp-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; border: none; background: none; color: var(--text-faint); cursor: pointer; text-decoration: none; font-size: 14px; }
+.tp-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.tp-end { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-top: 0.5px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text-faint); }
+.tp-resume { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 6px; border: 0.5px solid var(--green); background: none; color: var(--green); cursor: pointer; font-size: 12px; }
+.tp-resume:disabled { opacity: 0.6; cursor: default; }
+.tp-err { color: var(--red); }
+</style>

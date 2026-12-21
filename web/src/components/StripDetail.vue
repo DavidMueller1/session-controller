@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { Aircraft } from "../types";
+import { moveHere, resumeHere } from "../appTerm";
+import { SC_MARK } from "../format";
 import { STATE, formatAge, formatTokens, formatUsd, laneOf, devUrl, isParked, LANDED_COLOR, PARKED_COLOR } from "../format";
 
 const props = defineProps<{ aircraft: Aircraft; now: number }>();
@@ -26,6 +28,19 @@ onMounted(() => window.addEventListener("keydown", onKey));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
 const a = computed(() => props.aircraft);
+
+// continue a terminal session in our own terminal (it then lives here): a closed one resumes, a
+// running one is ended in its terminal first — only while it waits, never mid-turn
+const canMove = computed(() => !a.value.inApp && a.value.host !== "desktop" && (a.value.surfaces ?? [a.value.source]).includes("cli"));
+const moveBlocked = computed(() => (a.value.runsElsewhere && a.value.state === "working" ? "Claude is working in this session. Move it once it waits for you." : null));
+const moving = ref(false);
+const moveError = ref<string | null>(null);
+async function move() {
+  moving.value = true;
+  moveError.value = await (a.value.runsElsewhere ? moveHere(a.value.id) : resumeHere(a.value.id));
+  moving.value = false;
+  if (!moveError.value) requestClose();
+}
 // landed / parked are overlays on top of the raw activity state — reflect them in the badge
 // and accent colour, matching how the strip itself is labelled (see laneOf/isParked).
 const meta = computed(() => {
@@ -176,7 +191,19 @@ const devSummary = computed(() => {
             </div>
 
             <div class="d-foot">
-              <button class="d-open" @click="emit('open', a.id)"><i class="ti ti-external-link"></i> Open window</button>
+              <span v-if="moveError" class="d-move-err">{{ moveError }}</span>
+              <button
+                v-if="canMove"
+                class="d-open"
+                :disabled="moving || !!moveBlocked"
+                :title="moveBlocked ?? (a.runsElsewhere ? 'Ends it in its terminal (closing that pane) and continues it here. Text you typed there but did not send is lost.' : 'Continues the session here')"
+                @click="move"
+              >
+                <span class="d-sc" v-html="SC_MARK"></span> {{ moving ? "Moving…" : a.runsElsewhere ? "Move into Session Controller" : "Open in Session Controller" }}
+              </button>
+              <button class="d-open" @click="emit('open', a.id)">
+                <i class="ti" :class="a.inApp ? 'ti-terminal-2' : 'ti-external-link'"></i> {{ a.inApp ? "Open terminal" : "Open window" }}
+              </button>
             </div>
           </div>
         </div>
@@ -236,8 +263,12 @@ const devSummary = computed(() => {
 .d-surface { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
 .d-link { color: var(--blue); text-decoration: none; }
 .d-link:hover { text-decoration: underline; }
-.d-foot { flex: none; display: flex; justify-content: flex-end; padding: 11px 15px; border-top: 0.5px solid var(--border-soft); }
+.d-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 11px 15px; border-top: 0.5px solid var(--border-soft); }
 .d-open { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); background: var(--chip); border: 0.5px solid var(--border); border-radius: 7px; padding: 5px 11px; cursor: pointer; }
+.d-sc { display: inline-flex; width: 12px; height: 12px; }
+.d-sc :deep(svg) { width: 12px; height: 12px; }
+.d-move-err { flex: 1; font-size: 11.5px; color: var(--red); align-self: center; }
+.d-open:disabled { opacity: 0.6; cursor: default; }
 .d-open:hover { border-color: var(--gray); color: var(--text-hi); }
 
 /* enter plays the timeline forward; leave plays the SAME var(--dur) timeline in REVERSE — a

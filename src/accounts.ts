@@ -47,11 +47,34 @@ export function discoverAccounts(home = os.homedir()): Account[] {
   return found;
 }
 
-/** resolved once at startup — a new account dir is picked up on the next restart */
+/** the known accounts; updated in place (see addAccount), so every importer sees a new one */
 export const ACCOUNTS = discoverAccounts();
 
-const byId = new Map(ACCOUNTS.map((a) => [a.id, a]));
-export const accountById = (id: string | null | undefined): Account | undefined => byId.get(id ?? DEFAULT_ACCOUNT);
+export const accountById = (id: string | null | undefined): Account | undefined => ACCOUNTS.find((a) => a.id === (id ?? DEFAULT_ACCOUNT));
+
+export const ACCOUNT_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+/** create ~/.claude-<name> and track it right away (discovery would wait for its first login) */
+export function addAccount(name: string, home = os.homedir()): Account {
+  const id = name.toLowerCase();
+  if (!ACCOUNT_NAME.test(id) || id === DEFAULT_ACCOUNT) throw new Error("Use lower-case letters, digits, - or _ (not \"default\")");
+  if (accountById(id)) throw new Error(`An account "${id}" already exists`);
+  const a = account(id, path.join(home, `.claude-${id}`));
+  fs.mkdirSync(a.projectsDir, { recursive: true });
+  ACCOUNTS.push(a);
+  return a;
+}
+
+/** who an account is logged in as, from its .claude.json (the default one lives in ~) */
+export function accountIdentity(a: Account, home = os.homedir()): { email: string | null; org: string | null } {
+  const file = a.id === DEFAULT_ACCOUNT ? path.join(home, ".claude.json") : path.join(a.dir, ".claude.json");
+  try {
+    const o = JSON.parse(fs.readFileSync(file, "utf8"))?.oauthAccount;
+    return { email: typeof o?.emailAddress === "string" ? o.emailAddress : null, org: typeof o?.organizationName === "string" ? o.organizationName : null };
+  } catch {
+    return { email: null, org: null };
+  }
+}
 
 /** the account a transcript/registry path belongs to; anything outside one (desktop app files) is the default */
 export function accountOfPath(p: string | null | undefined): string {

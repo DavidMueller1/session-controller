@@ -4,5 +4,6 @@ packages:
 allowBuilds:
   better-sqlite3: true
   esbuild: true
+  node-pty: true
   # icon webfont ships prebuilt woff2 files; no need to run its font converter
   ttf2woff2: false

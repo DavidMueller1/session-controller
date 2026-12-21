@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, reactive, ref } from "vue";
 import Strip from "./Strip.vue";
-import { laneOf } from "../format";
+import { CLAUDE_MARK, laneOf } from "../format";
 import type { Aircraft, Lane, LanePartition } from "../types";
 
 // Flight-layer (desktop only). One absolutely-positioned "sky" with REAL empty corridors
@@ -18,9 +18,8 @@ import type { Aircraft, Lane, LanePartition } from "../types";
 
 // The taxiing token shows the Claude spark (each strip is a Claude session), tinted by the
 // destination lane via currentColor.
-const CLAUDE_MARK = `<svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true" style="display:block"><path fill="currentColor" d="m19.6 66.5 19.7-11 .3-1-.3-.5h-1l-3.3-.2-11.2-.3L14 53l-9.5-.5-2.4-.5L0 49l.2-1.5 2-1.3 2.9.2 6.3.5 9.5.6 6.9.4L38 49.1h1.6l.2-.7-.5-.4-.4-.4L29 41l-10.6-7-5.6-4.1-3-2-1.5-2-.6-4.2 2.7-3 3.7.3.9.2 3.7 2.9 8 6.1L37 36l1.5 1.2.6-.4.1-.3-.7-1.1L33 25l-6-10.4-2.7-4.3-.7-2.6c-.3-1-.4-2-.4-3l3-4.2L28 0l4.2.6L33.8 2l2.6 6 4.1 9.3L47 29.9l2 3.8 1 3.4.3 1h.7v-.5l.5-7.2 1-8.7 1-11.2.3-3.2 1.6-3.8 3-2L61 2.6l2 2.9-.3 1.8-1.1 7.7L59 27.1l-1.5 8.2h.9l1-1.1 4.1-5.4 6.9-8.6 3-3.5L77 13l2.3-1.8h4.3l3.1 4.7-1.4 4.9-4.4 5.6-3.7 4.7-5.3 7.1-3.2 5.7.3.4h.7l12-2.6 6.4-1.1 7.6-1.3 3.5 1.6.4 1.6-1.4 3.4-8.2 2-9.6 2-14.3 3.3-.2.1.2.3 6.4.6 2.8.2h6.8l12.6 1 3.3 2 1.9 2.7-.3 2-5.1 2.6-6.8-1.6-16-3.8-5.4-1.3h-.8v.4l4.6 4.5 8.3 7.5L89 80.1l.5 2.4-1.3 2-1.4-.2-9.2-7-3.6-3-8-6.8h-.5v.7l1.8 2.7 9.8 14.7.5 4.5-.7 1.4-2.6 1-2.7-.6-5.8-8-6-9-4.7-8.2-.5.4-2.9 30.2-1.3 1.5-3 1.2-2.5-2-1.4-3 1.4-6.2 1.6-8 1.3-6.4 1.2-7.9.7-2.6v-.2H49L43 72l-9 12.3-7.2 7.6-1.7.7-3-1.5.3-2.8L24 86l10-12.8 6-7.9 4-4.6-.1-.5h-.3L17.2 77.4l-4.7.6-2-2 .2-3 1-1 8-5.5Z"/></svg>`;
 
-const props = defineProps<{ lanes: LanePartition; now: number; debug?: boolean }>();
+const props = defineProps<{ lanes: LanePartition; now: number; debug?: boolean; narrow?: boolean }>();
 const emit = defineEmits<{
   setNote: [id: string, note: string];
   removeNote: [id: string];
@@ -69,11 +68,20 @@ const LABEL_W = 14; // width of the vertical lane-label gutter on the left of ea
 const LGAP = 4; // gap between a vertical label and its lane content
 const LANE_PAD = 6; // breathing room between the taxiways and the lane content
 const COR = 52; // corridor thickness — the real empty travel space between lanes
-const RAIL_W = 240; // permanent MIA column
+const RAIL_W = 240; // MIA column
+const RAIL_FOLDED_W = LABEL_W + 10; // folded MIA: just its label
+// the MIA rail folds away to its label; remembered per browser
+const miaFolded = ref(localStorage.getItem("fc-mia-folded") === "1");
+function toggleMia(): void {
+  miaFolded.value = !miaFolded.value;
+  localStorage.setItem("fc-mia-folded", miaFolded.value ? "1" : "0");
+}
+const MIA_TOGGLE_H = 22; // the fold button above the MIA label
+const railW = computed(() => (miaFolded.value ? RAIL_FOLDED_W : RAIL_W));
 const CARD_W = 220;
-const CARD_H = 134; // taller slots so title + chips + summary + PR/footer + buttons all fit
-const ROW_H = 132; // (row content = ROW_H - GAP)
-const RAIL_H = 124;
+const CARD_H = 104; // title, account/note, PR + port + age, dev/land
+const ROW_H = 108; // (row content = ROW_H - GAP)
+const RAIL_H = 100;
 const PUCK_W = 44; // travel token — fits inside a corridor in either orientation
 const PUCK_H = 34;
 
@@ -84,7 +92,7 @@ type Axis = "x" | "y";
 const L = computed(() => {
   const W = skyW.value;
   const H = skyH.value;
-  const contentX = RAIL_W + COR;
+  const contentX = railW.value + COR;
   const contentW = Math.max(360, W - contentX);
   const laneL = contentX + LANE_PAD;
   const cardX = laneL + LABEL_W + LGAP;
@@ -93,7 +101,8 @@ const L = computed(() => {
   const midTop = corH1y + COR + LANE_PAD;
   const landedY = H - CARD_H - 6;
   const corH2y = landedY - LANE_PAD - COR;
-  const corV2x = contentX + contentW * 0.6 - COR / 2;
+  // with the terminal docked beside the board, Holding gives up some width to Parked
+  const corV2x = contentX + contentW * (props.narrow ? 0.52 : 0.6) - COR / 2;
   const appX = corV2x + COR;
   const appCardX = appX + LANE_PAD + LABEL_W + LGAP;
   const miaCardX = LABEL_W + LGAP;
@@ -109,7 +118,7 @@ const bands = computed<Record<string, Rect & { axis: Axis }>>(() => {
     holding: { x: l.cardX, y: l.midTop, w: l.corV2x - LANE_PAD - l.cardX, h: midH, axis: "y" },
     parked: { x: l.appCardX, y: l.midTop, w: l.bandRight - l.appCardX, h: midH, axis: "y" },
     landed: { x: l.cardX, y: l.landedY, w: l.bandRight - l.cardX, h: CARD_H, axis: "x" },
-    mia: { x: l.miaCardX, y: TOP, w: RAIL_W - LANE_PAD - l.miaCardX, h: l.H - TOP - 6, axis: "y" },
+    mia: { x: l.miaCardX, y: TOP, w: Math.max(0, railW.value - LANE_PAD - l.miaCardX), h: l.H - TOP - 6, axis: "y" },
   };
 });
 
@@ -220,7 +229,7 @@ const zones = computed(() => {
   const l = L.value;
   const midH = l.corH2y - LANE_PAD - l.midTop;
   return [
-    { lane: "mia" as Lane, k: "MIA", x: 0, y: TOP, h: l.H - TOP - 6, c: "var(--gray)" },
+    { lane: "mia" as Lane, k: "MIA", x: 0, y: TOP + MIA_TOGGLE_H, h: l.H - TOP - 6 - MIA_TOGGLE_H, c: "var(--gray)" },
     { lane: "inflight" as Lane, k: "In-flight", x: l.laneL, y: TOP, h: l.corH1y - LANE_PAD - TOP, c: "var(--green)" },
     { lane: "holding" as Lane, k: "Holding", x: l.laneL, y: l.midTop, h: midH, c: "var(--amber)" },
     { lane: "parked" as Lane, k: "Parked", x: l.appX + LANE_PAD, y: l.midTop, h: midH, c: "var(--parked)" },
@@ -231,14 +240,14 @@ const zones = computed(() => {
 // corridor rail centerlines
 const rail = computed(() => {
   const l = L.value;
-  return { xRailV: RAIL_W + COR / 2, xMidV: l.corV2x + COR / 2, yTop: l.corH1y + COR / 2, yBot: l.corH2y + COR / 2 };
+  return { xRailV: railW.value + COR / 2, xMidV: l.corV2x + COR / 2, yTop: l.corH1y + COR / 2, yBot: l.corH2y + COR / 2 };
 });
 
 const corridors = computed(() => {
   const l = L.value;
   const R = 14;
   return [
-    { x: RAIL_W, y: 0, w: COR, h: l.H, radius: `${R}px` },
+    { x: railW.value, y: 0, w: COR, h: l.H, radius: `${R}px` },
     { x: l.contentX, y: l.corH1y, w: l.contentW, h: COR, radius: `0 ${R}px ${R}px 0` },
     { x: l.corV2x, y: l.corH1y, w: COR, h: l.corH2y + COR - l.corH1y, radius: "0" },
     { x: l.contentX, y: l.corH2y, w: l.contentW, h: COR, radius: `0 ${R}px ${R}px 0` },
@@ -625,12 +634,27 @@ function onSlotClick(id: string, e: Event): void {
     <div v-for="(c, i) in corridors" :key="'c' + i" class="corridor" :style="{ transform: `translate(${c.x}px, ${c.y}px)`, width: c.w + 'px', height: c.h + 'px', borderRadius: c.radius }"></div>
     <svg class="taxi-svg" :viewBox="`0 0 ${skyW} ${skyH}`" preserveAspectRatio="none"><path :d="taxiPath" /></svg>
 
-    <button v-for="z in zones" :key="z.k" class="lane-label" :style="{ transform: `translate(${z.x}px, ${z.y}px)`, width: LABEL_W + 'px', height: z.h + 'px', color: z.c }" :title="`Open ${z.k} grid`" @click="openGrid = z.lane"><span>{{ z.k }}<span class="lane-count">{{ listFor(z.lane).value.length }}</span></span></button>
+    <button
+      class="mia-fold"
+      :style="{ transform: `translate(0px, ${TOP}px)`, width: LABEL_W + 'px', height: MIA_TOGGLE_H - 4 + 'px' }"
+      :aria-label="miaFolded ? 'Show MIA' : 'Fold MIA away'"
+      :title="miaFolded ? 'Show MIA' : 'Fold MIA away'"
+      @click="toggleMia"
+    ><i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i></button>
+    <button
+      v-for="z in zones"
+      :key="z.k"
+      class="lane-label"
+      :style="{ transform: `translate(${z.x}px, ${z.y}px)`, width: LABEL_W + 'px', height: z.h + 'px', color: z.c }"
+      :title="z.lane === 'mia' && miaFolded ? 'Show MIA' : `Open ${z.k} grid`"
+      @click="z.lane === 'mia' && miaFolded ? toggleMia() : (openGrid = z.lane)"
+    ><span>{{ z.k }}<span class="lane-count">{{ listFor(z.lane).value.length }}</span></span></button>
 
     <!-- resting strips: each lane is a clipped scroll container; strips inside use local coords -->
     <div
       v-for="lane in LANE_KEYS"
       :key="lane"
+      v-show="lane !== 'mia' || !miaFolded"
       class="lane-scroll"
       :ref="setLaneEl(lane)"
       :style="laneBoxStyle(lane)"
@@ -719,6 +743,8 @@ function onSlotClick(id: string, e: Event): void {
 .taxi-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .taxi-svg path { fill: none; stroke: #d9a441; stroke-width: 1.5; stroke-linecap: round; opacity: 0.3; }
 /* lane names double as the "open grid" control */
+.mia-fold { all: unset; position: absolute; top: 0; left: 0; z-index: 3; display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 4px; color: var(--gray); font-size: 12px; }
+.mia-fold:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 .lane-label { all: unset; position: absolute; top: 0; left: 0; display: flex; align-items: center; justify-content: center; z-index: 3; cursor: pointer; box-sizing: border-box; }
 .lane-label span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: currentColor; white-space: nowrap; opacity: 0.85; transition: opacity 0.15s ease; }
 .lane-label:hover span { opacity: 1; text-decoration: underline; }

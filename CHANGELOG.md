@@ -3,6 +3,16 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 188 — 2026-12-21
+- Run Claude right inside Session Controller: **+** in the header opens the setup next to the board. Search your repos and worktrees, or browse for any folder. A repo gets a fresh worktree and branch automatically (name the branch or leave it to wt-MMDD-HHMMSS); an existing worktree is continued in. The session's terminal then opens in the same place. ⌘-click or middle-click its strip to open it in its own browser tab. The right side stays reserved for it; turn that off in Settings ("Run sessions in Session Controller").
+- Sessions running here work like conversations in the Claude desktop app: they stay on the board until you land them, even after Claude, the app or your Mac was closed, and opening one picks it right back up. They keep running while Session Controller updates or restarts; quitting it closes the ones waiting for you, while ones still working finish in the background.
+- Move a session into Session Controller: open its details and choose "Move into Session Controller". A running iTerm session is ended there (its pane closes) and continues here, as long as Claude is waiting for you. A closed one simply continues here.
+- A small icon on each strip shows where its session runs: Session Controller, iTerm, the Claude desktop app or your IDE.
+- Tidier strips: no more "Parked" and "Needs you" badges (the lane says so) and no context ring. Repo and branch moved into the session's panel, the note sits right above the buttons, and status badges like Approach or Dormant moved to the bottom right. Strips are shorter, so more fit in each lane.
+- The MIA rail folds away with the arrow at its top.
+- Claude's service status moved from the banner into an icon in the header: its colour shows the state (green, amber, red), a dot marks news you haven't opened, and a click shows the details. "Buy me a coffee" moved to the bottom of Settings.
+- Settings lists your Claude accounts with who each is logged in as. "Add account" creates a new one (its own ~/.claude-<name>), wires the hooks and opens Claude next to the board for the login; it's tracked right away, no restart. "Switch login…" opens the same for an existing account.
+
 ## Build 187 — 2026-12-04
 - A server Claude starts in the background after a build (like a local BFF) no longer keeps its strip In-flight.
 

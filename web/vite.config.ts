@@ -10,6 +10,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: API, changeOrigin: true },
       "/ws": { target: API, ws: true, changeOrigin: true },
+      "/pty": { target: API, ws: true },
     },
   },
   build: { outDir: "dist", emptyOutDir: true },
