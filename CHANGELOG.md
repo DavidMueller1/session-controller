@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 198 — 2026-12-22
+- The spinner on a working strip spins again.
+
 ## Build 197 — 2026-12-22
 - A strip that gets a new lane while it's still taxiing no longer jumps to its first destination: heading the same way it simply turns off towards the new one, otherwise it brakes, turns around and taxis back.
 

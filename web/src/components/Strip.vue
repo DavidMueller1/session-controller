@@ -625,7 +625,7 @@ a.strip { color: inherit; text-decoration: none; }
 .act:disabled { opacity: 0.5; cursor: default; }
 .act-trigger.running { color: var(--green); }
 .act-trigger.alert { color: var(--red); }
-.spin { animation: ghost-spin 0.9s linear infinite; }
+.spin { display: inline-block; animation: ghost-spin 0.9s linear infinite; } /* inline elements cannot rotate */
 @keyframes ghost-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 @media (prefers-reduced-motion: reduce) {
