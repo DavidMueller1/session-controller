@@ -3,6 +3,10 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 195 — 2026-12-22
+- Smoother taxiing: a strip changing lanes now fills with its lane colour from its edge and rolls off as a coloured marker, follows the taxiways' curves (slowing into each turn) and pulls the colour back into its edge on arrival. Long trips across the board no longer drag. While Hangar and MIA are folded away, a strip heading there hops off the taxiway into their label like a dive into water (and pops back out of it when it leaves).
+- Strips no longer flicker or jump right after changing lanes.
+
 ## Build 194 — 2026-12-22
 - Hangar: put a session away for later with the warehouse button on its strip, instead of parking it with a "Pause" note. It sits in its own list above MIA and comes back on its own: at the time you picked (in an hour, tomorrow 9:00, Monday 9:00), as soon as it runs again, or with the plane button. A session running in Session Controller closes its terminal while it's in the hangar; opening it picks the conversation back up.
 

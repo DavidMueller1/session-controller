@@ -348,6 +348,7 @@ let prevRects: Record<string, Rect> = {};
 let prevLane: Record<string, Lane> = {};
 let prevW = 0;
 let prevH = 0;
+let prevFolded = miaFolded.value;
 let lastAnimSig = "";
 
 // the along-axis stride between consecutive slots in a lane
@@ -378,14 +379,59 @@ function morphMs(): number {
   return Math.max(220, Math.min(520, travelMs.value * 0.2));
 }
 
+// The route as the taxiways draw it: straight legs joined by arcs (the rails' corner radius).
+// Sampled densely; each sample also carries a "cost" length that counts arcs as longer, so the
+// puck slows into a turn and picks up again on the straight.
+const TURN_R = 24;
+const TURN_COST = 1.6;
+function sampleRoute(pts: Pt[]): { p: Pt[]; L: number[]; W: number[]; firstLegW: number } {
+  const out: Pt[] = [pts[0]];
+  const L = [0];
+  const W = [0];
+  let firstLegW = -1;
+  const push = (q: Pt, cost: number) => {
+    const prev = out[out.length - 1];
+    const d = Math.hypot(q.x - prev.x, q.y - prev.y);
+    if (d < 0.01) return;
+    out.push(q);
+    L.push(L[L.length - 1] + d);
+    W.push(W[W.length - 1] + d * cost);
+  };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const c = pts[i + 1];
+    if (!c) { push(b, 1); break; }
+    const inLen = Math.hypot(b.x - a.x, b.y - a.y);
+    const outLen = Math.hypot(c.x - b.x, c.y - b.y);
+    const ux = (b.x - a.x) / (inLen || 1), uy = (b.y - a.y) / (inLen || 1);
+    const vx = (c.x - b.x) / (outLen || 1), vy = (c.y - b.y) / (outLen || 1);
+    const straight = Math.abs(ux * vy - uy * vx) < 1e-3;
+    const r = straight ? 0 : Math.min(TURN_R, inLen / 2, outLen / 2);
+    // straight up to the arc, then a quadratic arc through the corner
+    push({ x: b.x - ux * r, y: b.y - uy * r }, 1);
+    if (firstLegW < 0) firstLegW = W[W.length - 1];
+    if (r > 0) {
+      const p0 = { x: b.x - ux * r, y: b.y - uy * r };
+      const p2 = { x: b.x + vx * r, y: b.y + vy * r };
+      for (let k = 1; k <= 10; k++) {
+        const t = k / 10;
+        const m = 1 - t;
+        push({ x: m * m * p0.x + 2 * m * t * b.x + t * t * p2.x, y: m * m * p0.y + 2 * m * t * b.y + t * t * p2.y }, TURN_COST);
+      }
+    }
+  }
+  return { p: out, L, W, firstLegW: firstLegW < 0 ? W[W.length - 1] : firstLegW };
+}
+
 function planTaxi(sLane: Lane, from: Rect, dLane: Lane, to: Rect) {
   const via = routeCenters(sLane, from, dLane, to);
-  const pts = [{ x: from.x + from.w / 2, y: from.y + from.h / 2 }, ...via, { x: to.x + to.w / 2, y: to.y + to.h / 2 }];
-  const segLen: number[] = [];
-  let S = 0;
-  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); segLen.push(d); S += d; }
-  const V = 700 / travelMs.value;
+  const route = sampleRoute([{ x: from.x + from.w / 2, y: from.y + from.h / 2 }, ...via, { x: to.x + to.w / 2, y: to.y + to.h / 2 }]);
+  const S = route.W[route.W.length - 1];
   const TaNom = Math.max(120, travelMs.value * 0.22);
+  // a long way across the board speeds up instead of dragging on: the trip is capped
+  const maxT = travelMs.value * 1.6;
+  const V = Math.max(700 / travelMs.value, S / Math.max(1, maxT - TaNom));
   const a = V / TaNom;
   const daFull = 0.5 * V * TaNom;
   let Vp = V;
@@ -403,14 +449,15 @@ function planTaxi(sLane: Lane, from: Rect, dLane: Lane, to: Rect) {
     const td = t - (Taeff + Tc);
     return da + dc + Vp * td - 0.5 * a * td * td;
   };
-  const pointAt = (s: number) => {
-    let acc = 0;
-    for (let i = 0; i < segLen.length; i++) {
-      const lg = segLen[i];
-      if (s <= acc + lg || i === segLen.length - 1) { const f = lg > 0 ? (s - acc) / lg : 0; return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * f, y: pts[i].y + (pts[i + 1].y - pts[i].y) * f }; }
-      acc += lg;
-    }
-    return pts[pts.length - 1];
+  // position at cost-distance s along the sampled route
+  const pointAt = (s: number): Pt => {
+    const W = route.W;
+    let lo = 0;
+    let hi = W.length - 1;
+    if (s >= W[hi]) return route.p[hi];
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (W[mid] <= s) lo = mid; else hi = mid; }
+    const f = W[hi] > W[lo] ? (s - W[lo]) / (W[hi] - W[lo]) : 0;
+    return { x: route.p[lo].x + (route.p[hi].x - route.p[lo].x) * f, y: route.p[lo].y + (route.p[hi].y - route.p[lo].y) * f };
   };
   const timeForArc = (lq: number): number => {
     if (lq <= da) return Math.sqrt((2 * lq) / a);
@@ -418,12 +465,18 @@ function planTaxi(sLane: Lane, from: Rect, dLane: Lane, to: Rect) {
     const rem = lq - da - dc;
     return Taeff + Tc + (Vp - Math.sqrt(Math.max(0, Vp * Vp - 2 * a * rem))) / a;
   };
-  return { S, T, sOf, pointAt, firstLegDist: segLen[0] ?? 0, timeForArc };
+  return { S, T, sOf, pointAt, firstLegDist: route.firstLegW, timeForArc };
 }
+
+// the spine fill: the strip's coloured edge sweeps across it, then it shrinks into a puck of that colour
+function spineMs(): number {
+  return morphMs() * 1.3;
+}
+const SWEEP = 0.45; // share of the spine fill spent sweeping (or retracting) the colour
 
 function exitClearTime(sLane: Lane, from: Rect, dLane: Lane, to: Rect): number {
   const plan = planTaxi(sLane, from, dLane, to);
-  return morphMs() + plan.timeForArc(plan.firstLegDist) + 40;
+  return spineMs() + plan.timeForArc(plan.firstLegDist) + 40;
 }
 
 // fade the strip's lane colour (spine, age, selection) from where it was to where it is now
@@ -454,21 +507,68 @@ function glide(el: HTMLElement, from: Rect, to: Rect, delay = 0, fromColor?: str
   );
 }
 
+// Where a folded rail lane "is": the middle of its label in the gutter, and the point on the
+// taxiway right next to it.
+function railLabelPoint(lane: Lane): Pt {
+  const z = zones.value.find((x) => x.lane === lane);
+  return { x: LABEL_W / 2, y: z ? z.y + z.h / 2 : TOP };
+}
+const puckAt = (p: Pt): Rect => ({ x: p.x - PUCK_W / 2, y: p.y - PUCK_H / 2, w: PUCK_W, h: PUCK_H });
+function hopMs(): number {
+  return Math.max(280, Math.min(520, travelMs.value * 0.45));
+}
+// A hop between the taxiway and a folded lane's label: a small arc, squashing horizontally as it
+// dives in (or stretching back out as it pops up), like a jump into water.
+function hopFrames(a: Pt, b: Pt, into: boolean, o0: number, o1: number): Keyframe[] {
+  const out: Keyframe[] = [];
+  const K = 10;
+  for (let k = 0; k <= K; k++) {
+    const t = k / K;
+    const x = a.x + (b.x - a.x) * t;
+    const y = a.y + (b.y - a.y) * t - Math.sin(Math.PI * t) * 22;
+    const g = into ? t : 1 - t; // 0 = on the taxiway, 1 = in the label
+    const sx = 1 - 0.85 * g * g;
+    const sy = 1 + 0.25 * g * g;
+    out.push({ offset: o0 + (o1 - o0) * t, transform: `translate(${x - PUCK_W / 2}px, ${y - PUCK_H / 2}px) scale(${sx}, ${sy})`, width: `${PUCK_W}px`, height: `${PUCK_H}px`, easing: "linear" });
+  }
+  return out;
+}
+// the label the strip dove into (or popped out of) ripples once
+function splash(lane: Lane, delay: number): void {
+  const label = stage.value?.querySelector<HTMLElement>(`.gutter-part[data-lane="${lane}"] .mia-label > span`);
+  label?.animate(
+    [
+      { transform: "rotate(180deg) scale(1)", filter: "brightness(1)" },
+      { transform: "rotate(180deg) scale(1.3)", filter: "brightness(1.8)", offset: 0.35 },
+      { transform: "rotate(180deg) scale(1)", filter: "brightness(1)" },
+    ],
+    { duration: 420, delay, easing: "ease-out" },
+  );
+}
+
 // Taxi a strip along the corridors in STAGE coords. `el` is the lifted travel-layer element;
 // it shrinks to a puck, rides the rails, expands at `to`, then `onDone` drops it back into
-// its lane's list. Same trapezoidal-velocity profile as before — the beloved slide, intact.
+// its lane's list. Into or out of a folded rail lane it hops off the taxiway into that lane's
+// label (or out of it) instead of growing back into a strip nobody can see.
 function puckTravel(el: HTMLElement, sLane: Lane, from: Rect, dLane: Lane, to: Rect, onDone: () => void): void {
-  const plan = planTaxi(sLane, from, dLane, to);
+  const emerge = miaFolded.value && RAIL_LANES.includes(sLane);
+  const dive = miaFolded.value && RAIL_LANES.includes(dLane);
+  const srcLabel = emerge ? railLabelPoint(sLane) : null;
+  const dstLabel = dive ? railLabelPoint(dLane) : null;
+  const srcRail = srcLabel ? { x: rail.value.xRailV, y: srcLabel.y } : null;
+  const dstRail = dstLabel ? { x: rail.value.xRailV, y: dstLabel.y } : null;
+  const plan = planTaxi(sLane, srcRail ? puckAt(srcRail) : from, dLane, dstRail ? puckAt(dstRail) : to);
   const fromColor = LANE_COLOR[sLane];
-  if (plan.S <= 0.5 || plan.T <= 1) { glide(el, from, to, 0, fromColor); onDone(); return; }
+  if (!emerge && !dive && (plan.S <= 0.5 || plan.T <= 1)) { glide(el, from, to, 0, fromColor); onDone(); return; }
   const toColor = el.querySelector<HTMLElement>(".strip")?.style.getPropertyValue("--lane-c") || LANE_COLOR[dLane] || "#7d8590";
   el.style.setProperty("--puck", toColor);
   el.classList.add("traveling");
 
-  const morph = morphMs();
-  const dur = morph + plan.T + morph;
-  const m1 = morph / dur;
-  const m2 = (morph + plan.T) / dur;
+  const head = emerge ? hopMs() : spineMs();
+  const tail = dive ? hopMs() : spineMs();
+  const dur = head + plan.T + tail;
+  const m1 = head / dur;
+  const m2 = (head + plan.T) / dur;
   // the strip fades out and the puck leaves in the old lane's colour; both arrive in the new one's
   fadeLaneColor(el, fromColor, dur, [m1, m2]);
   el.animate(
@@ -481,18 +581,60 @@ function puckTravel(el: HTMLElement, sLane: Lane, from: Rect, dLane: Lane, to: R
     { duration: dur, easing: "linear" },
   );
 
-  const kf: Keyframe[] = [{ transform: `translate(${from.x}px, ${from.y}px)`, width: `${from.w}px`, height: `${from.h}px`, offset: 0, easing: "ease-in" }];
-  const N = Math.max(8, Math.min(30, Math.round(plan.T / 35)));
+  const kf: Keyframe[] = srcLabel && srcRail
+    ? hopFrames(srcLabel, srcRail, false, 0, m1).slice(0, -1)
+    : [
+        { transform: `translate(${from.x}px, ${from.y}px)`, width: `${from.w}px`, height: `${from.h}px`, offset: 0 },
+        { transform: `translate(${from.x}px, ${from.y}px)`, width: `${from.w}px`, height: `${from.h}px`, offset: (head * SWEEP) / dur, easing: "ease-in" },
+      ];
+  const N = Math.max(16, Math.min(90, Math.round(plan.T / 14)));
   for (let k = 0; k <= N; k++) {
     const t = plan.T * (k / N);
     const s = Math.max(0, Math.min(plan.S, plan.sOf(t)));
     const p = plan.pointAt(s);
     kf.push({ transform: `translate(${p.x - PUCK_W / 2}px, ${p.y - PUCK_H / 2}px)`, width: `${PUCK_W}px`, height: `${PUCK_H}px`, offset: m1 + (m2 - m1) * (k / N), easing: k === N ? "ease-out" : "linear" });
   }
-  kf.push({ transform: `translate(${to.x}px, ${to.y}px)`, width: `${to.w}px`, height: `${to.h}px`, offset: 1 });
+  if (dstLabel && dstRail) kf.push(...hopFrames(dstRail, dstLabel, true, m2, 1).slice(1));
+  else
+    kf.push(
+      { transform: `translate(${to.x}px, ${to.y}px)`, width: `${to.w}px`, height: `${to.h}px`, offset: m2 + (1 - m2) * (1 - SWEEP) },
+      { transform: `translate(${to.x}px, ${to.y}px)`, width: `${to.w}px`, height: `${to.h}px`, offset: 1 },
+    );
 
+  // the cover (in the lane colour) sweeps over the strip from its spine and becomes the puck; on
+  // arrival it pulls back into the spine. Into a folded lane the puck fades as it dives under.
+  const cover = el.querySelector<HTMLElement>(".cover");
+  const puck = el.querySelector<HTMLElement>(".puck");
+  const sweepIn = (head * SWEEP) / dur;
+  const sweepOut = m2 + (1 - m2) * (1 - SWEEP);
+  cover?.animate(
+    [
+      { width: emerge ? "100%" : "4px", opacity: 1, offset: 0, easing: "ease-in-out" },
+      { width: "100%", opacity: 1, offset: emerge ? 0.0001 : sweepIn },
+      { width: "100%", opacity: 1, offset: dive ? 1 : sweepOut, easing: "ease-in-out" },
+      ...(dive ? [] : [{ width: "4px", opacity: 1, offset: 1 }]),
+    ],
+    { duration: dur, fill: "forwards" },
+  );
+  puck?.animate(
+    [
+      { opacity: emerge ? 1 : 0, offset: 0 },
+      { opacity: emerge ? 1 : 0, offset: emerge ? 0.0001 : m1 * 0.7 },
+      { opacity: 1, offset: m1 },
+      { opacity: 1, offset: m2 },
+      dive ? { opacity: 1, offset: m2 + (1 - m2) * 0.7 } : { opacity: 0, offset: m2 + (1 - m2) * 0.3 },
+      { opacity: 0, offset: 1 },
+    ],
+    { duration: dur, fill: "forwards" },
+  );
+  if (emerge) splash(sLane, 0);
+  if (dive) splash(dLane, dur - tail * 0.2);
   const anim = el.animate(kf, { duration: dur, fill: "forwards" });
-  const fin = () => { el.classList.remove("traveling"); onDone(); };
+  const fin = () => {
+    el.classList.remove("traveling");
+    for (const n of [puck, cover]) n?.getAnimations().forEach((x) => x.cancel());
+    onDone();
+  };
   anim.onfinish = fin;
   anim.oncancel = fin;
 }
@@ -553,14 +695,17 @@ async function animateChanges(): Promise<void> {
   // The 1s clock tick re-renders us; skip the whole pass unless a strip's lane/slot changed.
   // (Scroll position deliberately isn't in the signature — scrolling must not trigger a pass.)
   const sig =
-    `${skyW.value}x${skyH.value}|` +
-    LANE_KEYS.map((k) => `${k}:` + listFor(k).value.map((a) => `${a.id}@${cur[a.id]?.x},${cur[a.id]?.y}`).join(",")).join(";");
+    `${skyW.value}x${skyH.value}|${miaFolded.value}|` +
+    LANE_KEYS.map((k) => `${k}:` + listFor(k).value.map((a) => `${a.id}@${cur[a.id]?.x},${cur[a.id]?.y},${cur[a.id]?.w},${cur[a.id]?.h}`).join(",")).join(";");
   if (sig === lastAnimSig) return;
   lastAnimSig = sig;
 
-  const resized = prevW !== skyW.value || prevH !== skyH.value;
+  // folding the rail resizes its strips (to nothing and back): snap, like a window resize, so the
+  // remembered rects are the real ones before a strip next taxis out of it
+  const resized = prevW !== skyW.value || prevH !== skyH.value || prevFolded !== miaFolded.value;
   prevW = skyW.value;
   prevH = skyH.value;
+  prevFolded = miaFolded.value;
 
   const all = allAircraft.value;
 
@@ -687,6 +832,7 @@ function onSlotClick(id: string, e: Event): void {
         v-for="z in zones.filter((x) => RAIL_LANES.includes(x.lane))"
         :key="z.k"
         class="gutter-part"
+        :data-lane="z.lane"
         :style="{ height: z.h + 'px', color: z.c }"
       >
         <i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i>
@@ -738,6 +884,7 @@ function onSlotClick(id: string, e: Event): void {
             @unland="onUnland"
             @open="(id) => emit('open', id)"
           />
+          <div class="cover"></div>
           <div class="puck" v-html="CLAUDE_MARK"></div>
         </div>
       </div>
@@ -755,7 +902,8 @@ function onSlotClick(id: string, e: Event): void {
           @unland="onUnland"
           @open="(id) => emit('open', id)"
         />
-        <div class="puck" v-html="CLAUDE_MARK"></div>
+        <div class="cover"></div>
+          <div class="puck" v-html="CLAUDE_MARK"></div>
       </div>
     </div>
     </div>
@@ -824,14 +972,16 @@ function onSlotClick(id: string, e: Event): void {
 .lane-content { position: relative; }
 .slot { position: absolute; top: 0; left: 0; overflow: hidden; z-index: 2; }
 .slot.debug-hit { cursor: pointer; }
-.slot :deep(.strip) { height: 100%; transition: opacity 0.18s ease; }
+/* a strip is remounted whenever it moves between the travel layer and a lane: no mount animation
+   here (the board fades in genuinely new strips itself), or it blinks on every lane change */
+.slot :deep(.strip) { height: 100%; transition: opacity 0.18s ease; animation: none; }
 /* travel layer sits above the resting lanes so a taxiing strip crosses over them + the corridors */
 .travel-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .travel-layer .slot { overflow: visible; }
-.puck { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: color-mix(in srgb, var(--puck, #7d8590) 22%, var(--strip)); border: 1px solid color-mix(in srgb, var(--puck, #7d8590) 55%, transparent); color: color-mix(in srgb, var(--puck, #7d8590) 80%, var(--text)); font-size: 15px; opacity: 0; pointer-events: none; }
-.slot.traveling { z-index: 5; }
-.slot.traveling .puck { opacity: 1; }
-.slot.traveling :deep(.strip) { opacity: 0; }
+/* the puck is the strip's spine colour swept across it, with the mark on top */
+.cover { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--puck, #7d8590); opacity: 0; pointer-events: none; }
+.puck { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--bg, #0b0f14); font-size: 15px; opacity: 0; pointer-events: none; }
+.slot.traveling { z-index: 5; overflow: hidden; border-radius: 8px; }
 
 /* lane overview grid (opened from a lane name) */
 .drawer-overlay { position: absolute; inset: 0; z-index: 40; background: rgba(6, 9, 13, 0.66); display: flex; align-items: center; justify-content: center; padding: 28px; }
