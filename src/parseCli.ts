@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { costOf, isPriced, type Usage } from "./pricing.js";
 import type { CostTokens, SessionFacts, TailKind } from "./types.js";
@@ -338,8 +339,10 @@ function plain(s: string, max = 240): string {
 /** what a tool call is about, in a few words: its description, command, file or pattern */
 function toolGist(b: any): string {
   const i = b?.input ?? {};
-  const what = i.description ?? i.command ?? (typeof i.file_path === "string" ? path.basename(i.file_path) : null) ?? i.pattern ?? i.url ?? i.prompt ?? "";
-  return plain(`${b?.name ?? "tool"}${what ? ` · ${String(what)}` : ""}`, 120);
+  // a bare command reads best without its leading `cd <dir> &&` and with ~ for the home folder
+  const cmd = typeof i.command === "string" ? i.command.replace(/^\s*cd\s+\S+\s*(&&|;)\s*/, "") : null;
+  const what = i.description ?? cmd ?? (typeof i.file_path === "string" ? path.basename(i.file_path) : null) ?? i.pattern ?? i.url ?? i.prompt ?? "";
+  return plain(`${b?.name ?? "tool"}${what ? ` · ${String(what)}` : ""}`, 120).split(os.homedir()).join("~");
 }
 
 function noteSaid(c: CliCursor, o: any): void {

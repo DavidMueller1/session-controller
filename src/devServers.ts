@@ -177,6 +177,8 @@ export class DevServerScanner {
     const [cwds, cmds] = await Promise.all([this.cwdsOf(pids), cmdsOf(pids)]);
     const listeners: Listener[] = [];
     for (const [p, socks] of byPid) {
+      // Claude Code itself listens on a local port in the session's folder: not a dev server
+      if (isClaude(cmds.get(p) ?? "")) continue;
       // one process can list the same port on several fds (IPv4 + IPv6) — dedupe by port
       const seen = new Set<number>();
       for (const s of socks) {
@@ -259,6 +261,12 @@ export class DevServerScanner {
       return null;
     }
   }
+}
+
+/** a Claude Code CLI process (`claude …`, or the desktop app's bundled `…/claude …`) */
+export function isClaude(cmd: string): boolean {
+  // matched on the path, not the first word: the desktop app's path has spaces in it
+  return /(^|\/)claude(\s|$)/.test(cmd.trim());
 }
 
 /** pid → command line, via one batched `ps` call */

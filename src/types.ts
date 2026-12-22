@@ -276,6 +276,8 @@ export interface DiscoveredSession {
   /** predecessor session ids this aircraft supersedes (a compaction chain, newest-last
    *  excluded). Set by correlate; the server folds their note/landed onto this flight. */
   supersedes?: string[];
+  /** archived in the Claude desktop app: hidden there, so its process may be ended to move it */
+  desktopArchived?: boolean;
   /** Claude's latest words to you, and what it is doing right now (see SessionFacts) */
   said?: { kind: "text" | "ask"; text: string } | null;
   doing?: string | null;

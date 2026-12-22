@@ -31,8 +31,17 @@ const a = computed(() => props.aircraft);
 
 // continue a terminal session in our own terminal (it then lives here): a closed one resumes, a
 // running one is ended in its terminal first — only while it waits, never mid-turn
-const canMove = computed(() => !a.value.inApp && a.value.host !== "desktop" && (a.value.surfaces ?? [a.value.source]).includes("cli"));
-const moveBlocked = computed(() => (a.value.runsElsewhere && a.value.state === "working" ? "Claude is working in this session. Move it once it waits for you." : null));
+// a Claude desktop app conversation can't be closed from outside: it continues here once its
+// process there is gone (archive it in the app), never by killing it under the app
+const desktopOpen = computed(() => a.value.host === "desktop" && !!a.value.runsElsewhere && !a.value.desktopArchived);
+const canMove = computed(() => !a.value.inApp && ((a.value.surfaces ?? [a.value.source]).includes("cli") || a.value.host === "desktop"));
+const moveBlocked = computed(() =>
+  desktopOpen.value
+    ? "It's still open in the Claude app. Archive it there, then open it here."
+    : a.value.runsElsewhere && a.value.state === "working"
+      ? "Claude is working in this session. Move it once it waits for you."
+      : null,
+);
 const moving = ref(false);
 const moveError = ref<string | null>(null);
 async function move() {
@@ -192,6 +201,7 @@ const devSummary = computed(() => {
 
             <div class="d-foot">
               <span v-if="moveError" class="d-move-err">{{ moveError }}</span>
+              <span v-else-if="canMove && desktopOpen" class="d-move-hint">Archive it in the Claude app first</span>
               <button
                 v-if="canMove"
                 class="d-open"
@@ -199,7 +209,7 @@ const devSummary = computed(() => {
                 :title="moveBlocked ?? (a.runsElsewhere ? 'Ends it in its terminal (closing that pane) and continues it here. Text you typed there but did not send is lost.' : 'Continues the session here')"
                 @click="move"
               >
-                <span class="d-sc" v-html="SC_MARK"></span> {{ moving ? "Moving…" : a.runsElsewhere ? "Move into Session Controller" : "Open in Session Controller" }}
+                <span class="d-sc" v-html="SC_MARK"></span> {{ moving ? "Moving…" : a.runsElsewhere && !desktopOpen ? "Move into Session Controller" : "Open in Session Controller" }}
               </button>
               <button class="d-open" @click="emit('open', a.id)">
                 <i class="ti" :class="a.inApp ? 'ti-terminal-2' : 'ti-external-link'"></i> {{ a.inApp ? "Open terminal" : "Open window" }}
@@ -264,10 +274,11 @@ const devSummary = computed(() => {
 .d-link { color: var(--blue); text-decoration: none; }
 .d-link:hover { text-decoration: underline; }
 .d-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 11px 15px; border-top: 0.5px solid var(--border-soft); }
-.d-open { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); background: var(--chip); border: 0.5px solid var(--border); border-radius: 7px; padding: 5px 11px; cursor: pointer; }
+.d-open { white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); background: var(--chip); border: 0.5px solid var(--border); border-radius: 7px; padding: 5px 11px; cursor: pointer; }
 .d-sc { display: inline-flex; width: 12px; height: 12px; }
 .d-sc :deep(svg) { width: 12px; height: 12px; }
 .d-move-err { flex: 1; font-size: 11.5px; color: var(--red); align-self: center; }
+.d-move-hint { margin-right: auto; min-width: 90px; line-height: 1.3; font-size: 11px; color: var(--text-faint); }
 .d-open:disabled { opacity: 0.6; cursor: default; }
 .d-open:hover { border-color: var(--gray); color: var(--text-hi); }
 

@@ -281,6 +281,7 @@ function commitNote() {
       </div>
 
       <div class="facts">
+        <span class="chips">
         <a v-if="pr" class="pr" :href="pr.url" target="_blank" rel="noreferrer" :style="{ color: prColor, borderColor: prColor }" :title="prTitle">
           <i class="ti" :class="prIcon"></i>#{{ pr.number }}
         </a>
@@ -292,6 +293,7 @@ function commitNote() {
         </button>
         <span v-if="acct" class="chip acct mono" :title="`${acct.toLowerCase()} Claude account`">{{ acct }}</span>
         <span v-if="stateBadge" class="badge clip" :class="{ err: stateBadge.error }" :title="stateBadge.title">{{ stateBadge.label }}</span>
+        </span>
 
         <!-- actions sit at the right and show on hover; landing stays visible once a merged PR clears it -->
         <span class="acts" :class="{ held: approaching || actMenu || devManaged || installFailed || (devExit && !devManaged) }">
@@ -371,7 +373,8 @@ function commitNote() {
 <style scoped>
 a.strip { color: inherit; text-decoration: none; }
 /* the strip whose terminal is open in the dock, outlined in its lane's colour */
-.strip.selected { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel), 0 0 14px color-mix(in srgb, var(--sel) 22%, transparent); }
+/* a real 1px border keeps an even line round the corners; the negative margin takes back the extra half pixel, so nothing shifts */
+.strip.selected { border: 1px solid var(--sel); margin: -0.5px; box-shadow: 0 0 14px color-mix(in srgb, var(--sel) 22%, transparent); }
 .strip { display: flex; background: var(--strip); border: 0.5px solid var(--border); border-radius: 8px; overflow: hidden; animation: strip-in 0.3s ease; cursor: pointer; transition: background-color 0.12s ease; }
 .strip.parked { background: var(--strip-parked); }
 /* the strip body opens the session on click — a faint lift on hover hints at that. a
@@ -410,6 +413,8 @@ a.strip { color: inherit; text-decoration: none; }
 .strip:hover .note-msg .icon { opacity: 0.8; }
 .note-input { font-size: 11px; height: 30px; flex: none; min-width: 0; }
 .facts { flex: none; display: flex; align-items: center; gap: 5px; height: 20px; min-width: 0; }
+/* the facts give way to the actions: they clip, the buttons never do */
+.chips { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 5px; overflow: hidden; mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent); }
 .badge { font-size: 10px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; background: #1c222c; color: #8b98a8; }
 .badge.err { background: var(--red); color: var(--bg); }
 .badge.clip { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -423,7 +428,7 @@ a.strip { color: inherit; text-decoration: none; }
 .dev .caret { font-size: 12px; margin-left: -1px; opacity: 0.7; }
 .icon { all: unset; cursor: pointer; display: inline-flex; align-items: center; padding: 1px; margin-left: 4px; border-radius: 4px; font-size: 12px; }
 .icon:hover { background: rgba(255, 255, 255, 0.1); }
-.acts { margin-left: auto; flex: none; display: inline-flex; gap: 2px; align-items: center; }
+.acts { margin-left: auto; flex: none; padding-left: 4px; display: inline-flex; gap: 2px; align-items: center; }
 .acts > .act { opacity: 0; transition: opacity 0.12s ease; }
 .strip:hover .acts > .act, .strip:focus-within .acts > .act { opacity: 1; }
 .acts.held > .act.cleared, .acts.held > .act.running, .acts.held > .act.alert { opacity: 1; }

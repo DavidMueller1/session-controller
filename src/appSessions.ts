@@ -312,8 +312,11 @@ export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; s
     if (ptyKeyFor(id)) return { ok: true, id };
     const reg = engine.registryEntry(id);
     if (!reg?.pid || !runsElsewhere(id)) return reply.code(409).send({ ok: false, error: "This session isn't running anywhere. Use Open in Session Controller." });
-    if (reg.entrypoint === "claude-desktop") return reply.code(409).send({ ok: false, error: "Sessions of the Claude desktop app can't move." });
     const a = deps.list().find((x) => x.id === id);
+    // the desktop app runs its conversations with a plain CLI entrypoint too: killing one it still
+    // shows would break that chat, but archiving hides it (without ending the process)
+    if ((reg.entrypoint === "claude-desktop" || (a && hostOf(a) === "desktop")) && !a?.desktopArchived)
+      return reply.code(409).send({ ok: false, error: "It's still open in the Claude app. Archive it there, then open it here." });
     if (a?.state === "working") return reply.code(409).send({ ok: false, error: "Claude is working in this session. Move it once it waits for you." });
     const cwd = [reg.cwd, a?.path ? startCwd(a.path) : null, a?.project].find((p): p is string => !!p && isDir(p));
     if (!cwd) return reply.code(400).send({ ok: false, error: "The session's folder is gone" });

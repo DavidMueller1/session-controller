@@ -56,6 +56,7 @@ function merge(cli: DiscoveredSession, desktop: DiscoveredSession): DiscoveredSe
     lastEventSummary,
     linkedCliSessionId: desktop.linkedCliSessionId,
     scheduled: desktop.scheduled,
+    desktopArchived: desktop.state === "suspected-done",
   };
 }
 

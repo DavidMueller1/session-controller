@@ -62,6 +62,8 @@ export interface Aircraft {
   lastEventSummary: string;
   /** Claude's latest words to you — its last text, or the question it asked */
   said?: { kind: "text" | "ask"; text: string } | null;
+  /** archived in the Claude desktop app (its process may still run there) */
+  desktopArchived?: boolean;
   /** its latest tool call, in a few words */
   doing?: string | null;
   linkedCliSessionId: string | null;

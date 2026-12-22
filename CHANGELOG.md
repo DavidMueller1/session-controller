@@ -3,6 +3,12 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 190 — 2026-12-22
+- Sessions from the Claude desktop app can move into Session Controller: archive one in the Claude app, then choose "Move into Session Controller" in its details. While it's still in the Claude app's list, the button asks you to archive it first.
+- The outline of the selected strip is now even all the way round (its corners looked thicker).
+- Strips no longer show a dev-server port that is really Claude Code's own (newer Claude versions listen on a local port in the session's folder, so almost every strip showed one).
+- On narrow strips the buttons stay inside: PR and port chips fade out instead. Commands in the message line drop their leading `cd …` and show your home folder as ~.
+
 ## Build 189 — 2026-12-21
 - Strips redesigned: every strip has the same three lines. The first shows where it runs, its name and how long it has been in its state. The second shows what Claude is doing right now, or the last thing it told or asked you (a note, if you added one, comes first). The third shows its PR, dev server and account. The buttons (note, dev, land, undo) appear when you hover a strip. A merged PR keeps "land" visible instead of an extra Approach badge.
 - An update that can't replace the menu-bar app (for example because it was once installed with sudo) still updates everything else instead of rolling back.
