@@ -325,8 +325,24 @@ function dock(lane: Lane, r: Rect): { p: Pt; railName: string } {
 }
 
 function routeCenters(sLane: Lane, s: Rect, dLane: Lane, d: Rect): Pt[] {
+  return routeFrom(dock(sLane, s), dLane, d);
+}
+
+// the taxiway a point out on the board is on (or nearest to), and the spot on it
+function snapDock(p: Pt): { p: Pt; railName: string } {
   const g = rail.value;
-  const S = dock(sLane, s);
+  const opts = [
+    { railName: "vRail", d: Math.abs(p.x - g.xRailV), p: { x: g.xRailV, y: p.y } },
+    { railName: "vMid", d: p.y >= g.yTop && p.y <= g.yBot ? Math.abs(p.x - g.xMidV) : Infinity, p: { x: g.xMidV, y: p.y } },
+    { railName: "hTop", d: p.x >= g.xRailV ? Math.abs(p.y - g.yTop) : Infinity, p: { x: p.x, y: g.yTop } },
+    { railName: "hBot", d: p.x >= g.xRailV ? Math.abs(p.y - g.yBot) : Infinity, p: { x: p.x, y: g.yBot } },
+  ];
+  const best = opts.reduce((a, b) => (b.d < a.d ? b : a));
+  return { p: best.p, railName: best.railName };
+}
+
+function routeFrom(S: { p: Pt; railName: string }, dLane: Lane, d: Rect): Pt[] {
+  const g = rail.value;
   const D = dock(dLane, d);
   const nodes: Record<string, Pt> = {
     S: S.p, D: D.p,
@@ -446,28 +462,47 @@ function sampleRoute(pts: Pt[]): { p: Pt[]; L: number[]; W: number[]; firstLegW:
 
 function planTaxi(sLane: Lane, from: Rect, dLane: Lane, to: Rect) {
   const via = routeCenters(sLane, from, dLane, to);
-  const route = sampleRoute([{ x: from.x + from.w / 2, y: from.y + from.h / 2 }, ...via, { x: to.x + to.w / 2, y: to.y + to.h / 2 }]);
+  return planPath([{ x: from.x + from.w / 2, y: from.y + from.h / 2 }, ...via, { x: to.x + to.w / 2, y: to.y + to.h / 2 }], 0);
+}
+
+// A trip along `pts`: speeds up (from `v0`, when it was already rolling), cruises and slows to a
+// stop, all in route "cost" distance (turns count longer, so the puck eases through them).
+function planPath(pts: Pt[], v0: number) {
+  const route = sampleRoute(pts);
   const S = route.W[route.W.length - 1];
   const TaNom = Math.max(120, travelMs.value * 0.22);
   // a long way across the board speeds up instead of dragging on: the trip is capped
   const maxT = travelMs.value * 1.6;
-  const V = Math.max(700 / travelMs.value, S / Math.max(1, maxT - TaNom));
+  const V = Math.max(700 / travelMs.value, S / Math.max(1, maxT - TaNom), v0);
   const a = V / TaNom;
-  const daFull = 0.5 * V * TaNom;
   let Vp = V;
-  let Taeff = TaNom;
-  let da = daFull;
-  let dc = 0;
+  let ad = a; // deceleration
+  let Ta = (V - v0) / a;
+  let da = (V * V - v0 * v0) / (2 * a);
+  let Td = V / a;
+  let dd = (V * V) / (2 * a);
   let Tc = 0;
-  if (S >= 2 * daFull) { dc = S - 2 * daFull; Tc = dc / V; }
-  else if (S > 0) { Vp = Math.sqrt(S * a); Taeff = Vp / a; da = 0.5 * Vp * Taeff; }
-  else { Taeff = 0; da = 0; }
-  const T = 2 * Taeff + Tc;
+  let dc = 0;
+  if (S <= 0) { Ta = Td = da = dd = 0; Vp = 0; }
+  else if (S >= da + dd) { dc = S - da - dd; Tc = dc / V; }
+  else {
+    Vp = Math.sqrt(a * S + (v0 * v0) / 2);
+    if (Vp <= v0) {
+      // already too fast to speed up: just brake to a stop over what's left
+      Vp = v0; Ta = 0; da = 0; ad = (v0 * v0) / (2 * S); Td = v0 / ad; dd = S;
+    } else { Ta = (Vp - v0) / a; da = (Vp * Vp - v0 * v0) / (2 * a); Td = Vp / a; dd = S - da; }
+  }
+  const T = Ta + Tc + Td;
   const sOf = (t: number): number => {
-    if (t <= Taeff) return 0.5 * a * t * t;
-    if (t <= Taeff + Tc) return da + Vp * (t - Taeff);
-    const td = t - (Taeff + Tc);
-    return da + dc + Vp * td - 0.5 * a * td * td;
+    if (t <= Ta) return v0 * t + 0.5 * a * t * t;
+    if (t <= Ta + Tc) return da + Vp * (t - Ta);
+    const td = Math.min(t, T) - (Ta + Tc);
+    return da + dc + Vp * td - 0.5 * ad * td * td;
+  };
+  const vOf = (t: number): number => {
+    if (t <= Ta) return v0 + a * t;
+    if (t <= Ta + Tc) return Vp;
+    return Math.max(0, Vp - ad * (Math.min(t, T) - Ta - Tc));
   };
   // position at cost-distance s along the sampled route
   const pointAt = (s: number): Pt => {
@@ -475,18 +510,21 @@ function planTaxi(sLane: Lane, from: Rect, dLane: Lane, to: Rect) {
     let lo = 0;
     let hi = W.length - 1;
     if (s >= W[hi]) return route.p[hi];
+    if (s <= 0) return route.p[0];
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (W[mid] <= s) lo = mid; else hi = mid; }
     const f = W[hi] > W[lo] ? (s - W[lo]) / (W[hi] - W[lo]) : 0;
     return { x: route.p[lo].x + (route.p[hi].x - route.p[lo].x) * f, y: route.p[lo].y + (route.p[hi].y - route.p[lo].y) * f };
   };
+  // when the puck has covered `lq` (binary search; sOf only grows)
   const timeForArc = (lq: number): number => {
-    if (lq <= da) return Math.sqrt((2 * lq) / a);
-    if (lq <= da + dc) return Taeff + (lq - da) / Vp;
-    const rem = lq - da - dc;
-    return Taeff + Tc + (Vp - Math.sqrt(Math.max(0, Vp * Vp - 2 * a * rem))) / a;
+    let lo = 0;
+    let hi = T;
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (sOf(mid) < lq) lo = mid; else hi = mid; }
+    return hi;
   };
-  return { S, T, sOf, pointAt, firstLegDist: route.firstLegW, timeForArc };
+  return { S, T, a, sOf, vOf, pointAt, firstLegDist: route.firstLegW, timeForArc };
 }
+type Plan = ReturnType<typeof planPath>;
 
 // the spine fill: the strip's coloured edge sweeps across it, then it shrinks into a puck of that colour
 function spineMs(): number {
@@ -570,7 +608,36 @@ function splash(lane: Lane, delay: number): void {
 // it shrinks to a puck, rides the rails, expands at `to`, then `onDone` drops it back into
 // its lane's list. Into or out of a folded rail lane it hops off the taxiway into that lane's
 // label (or out of it) instead of growing back into a strip nobody can see.
-function puckTravel(el: HTMLElement, sLane: Lane, from: Rect, dLane: Lane, to: Rect, onDone: () => void): void {
+// Trips under way, by strip: when it set off, how long its departure took, and where it is at
+// any moment of its taxi (position, speed, and the way ahead), so a new target mid-trip can
+// reroute it from there instead of making it jump to the first target.
+interface Trip {
+  t0: number;
+  head: number;
+  sLane: Lane;
+  from: Rect;
+  rolling: (t: number) => { p: Pt; v: number; a: number; ahead: (d: number) => Pt } | null;
+  stale: boolean;
+}
+const trips = new Map<string, Trip>();
+const unit = (a: Pt, b: Pt): Pt => { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; };
+
+function puckTravel(id: string, el: HTMLElement, sLane: Lane, from: Rect, dLane: Lane, to: Rect, onDone: () => void): void {
+  // already on its way somewhere else: take over from where it is right now
+  const prev = trips.get(id);
+  let roll: ReturnType<Trip["rolling"]> = null;
+  let curColor: string | null = null;
+  if (prev) {
+    const t = performance.now() - prev.t0;
+    roll = prev.rolling(t);
+    if (!roll && t < prev.head) { sLane = prev.sLane; from = prev.from; } // still leaving its old lane
+    curColor = getComputedStyle(el).getPropertyValue("--puck").trim() || null;
+    prev.stale = true;
+    el.getAnimations({ subtree: true }).forEach((x) => x.cancel());
+    trips.delete(id);
+  }
+  if (roll) return void rerouteTravel(id, el, roll, curColor ?? LANE_COLOR[sLane], dLane, to, onDone);
+
   const emerge = miaFolded.value && RAIL_LANES.includes(sLane);
   const dive = miaFolded.value && RAIL_LANES.includes(dLane);
   const srcLabel = emerge ? railLabelPoint(sLane) : null;
@@ -650,13 +717,106 @@ function puckTravel(el: HTMLElement, sLane: Lane, from: Rect, dLane: Lane, to: R
   if (emerge) splash(sLane, 0);
   if (dive) splash(dLane, dur - tail * 0.2);
   const anim = el.animate(kf, { duration: dur, fill: "forwards" });
+  finishTrip(id, el, anim, onDone, {
+    t0: performance.now(),
+    head,
+    sLane,
+    from,
+    rolling: (t) => (t < head || t > head + plan.T ? null : rollingOn(plan, t - head)),
+    stale: false,
+  });
+}
+
+// where a puck is `t` into a plan's taxi, how fast it goes, and the way ahead of it
+function rollingOn(plan: Plan, t: number) {
+  const s = plan.sOf(t);
+  return { p: plan.pointAt(s), v: plan.vOf(t), a: plan.a, ahead: (d: number) => plan.pointAt(Math.min(plan.S, s + d)) };
+}
+
+function finishTrip(id: string, el: HTMLElement, anim: Animation, onDone: () => void, trip: Trip): void {
+  trips.set(id, trip);
   const fin = () => {
+    if (trip.stale) return; // rerouted: the new trip finishes it
+    trips.delete(id);
     el.classList.remove("traveling");
-    for (const n of [puck, cover]) n?.getAnimations().forEach((x) => x.cancel());
+    for (const n of el.querySelectorAll<HTMLElement>(".puck, .cover")) n.getAnimations().forEach((x) => x.cancel());
     onDone();
   };
   anim.onfinish = fin;
   anim.oncancel = fin;
+}
+
+// A new target while the puck is rolling: if it lies ahead, carry on at speed and turn off where
+// the new route leaves the old one; if it's behind, brake to a stop on the way it was going and
+// head back. Then arrive like any trip (spine retracts, or a dive into a folded lane's label).
+function rerouteTravel(id: string, el: HTMLElement, roll: NonNullable<ReturnType<Trip["rolling"]>>, fromColor: string, dLane: Lane, to: Rect, onDone: () => void): void {
+  const dive = miaFolded.value && RAIL_LANES.includes(dLane);
+  const dstLabel = dive ? railLabelPoint(dLane) : null;
+  const dstRail = dstLabel ? { x: rail.value.xRailV, y: dstLabel.y } : null;
+  const dest = dstRail ? puckAt(dstRail) : to;
+  const routeAt = (p: Pt) => [p, ...routeFrom(snapDock(p), dLane, dest), { x: dest.x + dest.w / 2, y: dest.y + dest.h / 2 }];
+  const heading = unit(roll.p, roll.ahead(3));
+  let pts = routeAt(roll.p);
+  const next = pts.find((q) => Math.hypot(q.x - roll.p.x, q.y - roll.p.y) > 2) ?? pts[pts.length - 1];
+  const turn = unit(roll.p, next);
+  const back = roll.v > 0.02 && heading.x * turn.x + heading.y * turn.y < -0.3;
+  // braking: keep going the way it was until it stops
+  const tb = back ? roll.v / roll.a : 0;
+  const brakeAt = (t: number) => roll.ahead(roll.v * t - 0.5 * roll.a * t * t);
+  if (back) pts = routeAt(brakeAt(tb));
+  const plan = planPath(pts, back ? 0 : roll.v);
+
+  const toColor = el.querySelector<HTMLElement>(".strip")?.style.getPropertyValue("--lane-c") || LANE_COLOR[dLane] || "#7d8590";
+  el.style.setProperty("--puck", toColor);
+  el.classList.add("traveling");
+  const tail = dive ? hopMs() : spineMs();
+  const dur = tb + plan.T + tail;
+  const m1 = tb / dur;
+  const m2 = (tb + plan.T) / dur;
+  fadeLaneColor(el, fromColor, dur, [0, m2]);
+  el.animate(
+    [{ "--puck": fromColor, offset: 0 }, { "--puck": toColor, offset: m2 }, { "--puck": toColor, offset: 1 }] as Keyframe[],
+    { duration: dur, easing: "linear" },
+  );
+  const at = (q: Pt, offset: number, easing = "linear"): Keyframe => ({ transform: `translate(${q.x - PUCK_W / 2}px, ${q.y - PUCK_H / 2}px)`, width: `${PUCK_W}px`, height: `${PUCK_H}px`, offset, easing });
+  const kf: Keyframe[] = [];
+  if (back) for (let k = 0; k <= 10; k++) kf.push(at(brakeAt((tb * k) / 10), (m1 * k) / 10));
+  const N = Math.max(16, Math.min(90, Math.round(plan.T / 14)));
+  for (let k = back ? 1 : 0; k <= N; k++) kf.push(at(plan.pointAt(plan.sOf((plan.T * k) / N)), m1 + ((m2 - m1) * k) / N, k === N ? "ease-out" : "linear"));
+  if (dstLabel && dstRail) kf.push(...hopFrames(dstRail, dstLabel, true, m2, 1).slice(1));
+  else
+    kf.push(
+      { transform: `translate(${to.x}px, ${to.y}px)`, width: `${to.w}px`, height: `${to.h}px`, offset: m2 + (1 - m2) * (1 - SWEEP) },
+      { transform: `translate(${to.x}px, ${to.y}px)`, width: `${to.w}px`, height: `${to.h}px`, offset: 1 },
+    );
+  const cover = el.querySelector<HTMLElement>(".cover");
+  const puck = el.querySelector<HTMLElement>(".puck");
+  const sweepOut = m2 + (1 - m2) * (1 - SWEEP);
+  cover?.animate(
+    [{ width: "100%", opacity: 1, offset: 0 }, { width: "100%", opacity: 1, offset: dive ? 1 : sweepOut, easing: "ease-in-out" }, ...(dive ? [] : [{ width: "4px", opacity: 1, offset: 1 }])],
+    { duration: dur, fill: "forwards" },
+  );
+  puck?.animate(
+    [{ opacity: 1, offset: 0 }, { opacity: 1, offset: m2 }, dive ? { opacity: 1, offset: m2 + (1 - m2) * 0.7 } : { opacity: 0, offset: m2 + (1 - m2) * 0.3 }, { opacity: 0, offset: 1 }],
+    { duration: dur, fill: "forwards" },
+  );
+  if (dive) splash(dLane, dur - tail * 0.2);
+  const anim = el.animate(kf, { duration: dur, fill: "forwards" });
+  finishTrip(id, el, anim, onDone, {
+    t0: performance.now(),
+    head: tb,
+    sLane: dLane,
+    from: to,
+    rolling: (t) => {
+      if (t < tb) {
+        const v = roll.v - roll.a * t;
+        const d0 = roll.v * t - 0.5 * roll.a * t * t;
+        return { p: brakeAt(t), v, a: roll.a, ahead: (d: number) => roll.ahead(d0 + d) };
+      }
+      return t > tb + plan.T ? null : rollingOn(plan, t - tb);
+    },
+    stale: false,
+  });
 }
 
 function fadeIn(el: HTMLElement): void {
@@ -815,7 +975,7 @@ async function animateChanges(): Promise<void> {
       const el = root.querySelector<HTMLElement>(`.travel-layer [data-fid="${m.id}"]`);
       const done = () => { traveling.delete(m.id); delete travelDest[m.id]; };
       if (!el) { done(); continue; }
-      puckTravel(el, m.pLane, stageRect(m.pLane, m.from), m.lane, travelDest[m.id], done);
+      puckTravel(m.id, el, m.pLane, stageRect(m.pLane, m.from), m.lane, travelDest[m.id], done);
     }
   }
 
@@ -913,7 +1073,7 @@ function onSlotClick(id: string, e: Event): void {
 
     <!-- travel layer: strips lifted onto the open stage while taxiing between lanes -->
     <div class="travel-layer">
-      <div v-for="a in travelItems" :key="a.id" class="slot" :data-fid="a.id" :style="rectStyle(travelDest[a.id])">
+      <div v-for="a in travelItems" :key="a.id" class="slot" :data-fid="a.id" :style="rectStyle(travelDest[a.id])" @click.capture="onSlotClick(a.id, $event)">
         <Strip
           :aircraft="a"
           :now="now"

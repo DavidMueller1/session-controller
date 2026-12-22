@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 197 — 2026-12-22
+- A strip that gets a new lane while it's still taxiing no longer jumps to its first destination: heading the same way it simply turns off towards the new one, otherwise it brakes, turns around and taxis back.
+
 ## Build 196 — 2026-12-22
 - Hangar: besides the presets you can pick your own date and time for a session to come back on the board. When it comes back now reads in full on the strip ("Back at 16:00", "Back Tue 09:00"), where the note goes, or right under the note if it has one.
 - Folding and unfolding the left rail (Hangar and MIA) now slides smoothly, with the taxiways and lanes following along.
