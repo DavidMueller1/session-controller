@@ -74,11 +74,30 @@ const RAIL_W = 240; // MIA column
 const RAIL_FOLDED_W = LABEL_W + 10; // folded MIA: just its label
 // the MIA rail folds away to its label; remembered per browser
 const miaFolded = ref(localStorage.getItem("fc-mia-folded") === "1");
+// the rail's width while it folds or unfolds; null when it's at rest
+const railWAnim = ref<number | null>(null);
+let railRaf = 0;
 function toggleMia(): void {
+  const from = railW.value;
   miaFolded.value = !miaFolded.value;
   localStorage.setItem("fc-mia-folded", miaFolded.value ? "1" : "0");
+  const to = miaFolded.value ? RAIL_FOLDED_W : RAIL_W;
+  cancelAnimationFrame(railRaf);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return void (railWAnim.value = null);
+  railWAnim.value = from; // hold the old width until the first frame, so nothing jumps ahead
+  const t0 = performance.now();
+  const D = 300;
+  const step = (now: number) => {
+    const t = Math.min(1, (now - t0) / D);
+    const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+    railWAnim.value = t < 1 ? from + (to - from) * e : null;
+    if (t < 1) railRaf = requestAnimationFrame(step);
+  };
+  railRaf = requestAnimationFrame(step);
 }
-const railW = computed(() => (miaFolded.value ? RAIL_FOLDED_W : RAIL_W));
+const railW = computed(() => railWAnim.value ?? (miaFolded.value ? RAIL_FOLDED_W : RAIL_W));
+// rail strips keep their full width while the rail folds: the lane uncovers them, nothing squeezes
+const RAIL_STRIP_W = RAIL_W - LANE_PAD - (LABEL_W + LGAP);
 const CARD_W = 220;
 const CARD_H = 92; // title + age, two lines of message, facts + actions
 const ROW_H = 96; // (row content = ROW_H - GAP)
@@ -137,8 +156,8 @@ const rects = computed<Record<string, Rect>>(() => {
   holding.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * ROW_H, w: b.holding.w, h: ROW_H - GAP }; });
   parked.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * ROW_H, w: b.parked.w, h: ROW_H - GAP }; });
   landed.value.forEach((a, i) => { r[a.id] = { x: i * (CARD_W + GAP), y: 0, w: CARD_W, h: CARD_H }; });
-  mia.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * (RAIL_H + GAP), w: b.mia.w, h: RAIL_H }; });
-  hangar.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * (RAIL_H + GAP), w: b.hangar.w, h: RAIL_H }; });
+  mia.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * (RAIL_H + GAP), w: RAIL_STRIP_W, h: RAIL_H }; });
+  hangar.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * (RAIL_H + GAP), w: RAIL_STRIP_W, h: RAIL_H }; });
   return r;
 });
 
@@ -349,6 +368,7 @@ let prevLane: Record<string, Lane> = {};
 let prevW = 0;
 let prevH = 0;
 let prevFolded = miaFolded.value;
+let railWasAnim = false; // the pass right after the rail settles still snaps
 let lastAnimSig = "";
 
 // the along-axis stride between consecutive slots in a lane
@@ -702,7 +722,8 @@ async function animateChanges(): Promise<void> {
 
   // folding the rail resizes its strips (to nothing and back): snap, like a window resize, so the
   // remembered rects are the real ones before a strip next taxis out of it
-  const resized = prevW !== skyW.value || prevH !== skyH.value || prevFolded !== miaFolded.value;
+  const resized = prevW !== skyW.value || prevH !== skyH.value || prevFolded !== miaFolded.value || railWAnim.value !== null || railWasAnim;
+  railWasAnim = railWAnim.value !== null;
   prevW = skyW.value;
   prevH = skyH.value;
   prevFolded = miaFolded.value;
@@ -856,7 +877,7 @@ function onSlotClick(id: string, e: Event): void {
     <div
       v-for="lane in LANE_KEYS"
       :key="lane"
-      v-show="!RAIL_LANES.includes(lane) || !miaFolded"
+      v-show="!RAIL_LANES.includes(lane) || !miaFolded || railWAnim !== null"
       class="lane-scroll"
       :ref="setLaneEl(lane)"
       :style="laneBoxStyle(lane)"
@@ -974,7 +995,8 @@ function onSlotClick(id: string, e: Event): void {
 .slot.debug-hit { cursor: pointer; }
 /* a strip is remounted whenever it moves between the travel layer and a lane: no mount animation
    here (the board fades in genuinely new strips itself), or it blinks on every lane change */
-.slot :deep(.strip) { height: 100%; transition: opacity 0.18s ease; animation: none; }
+.slot :deep(.strip) { height: 100%; transition: opacity 0.18s ease; }
+.slot :deep(.strip:not(.flash)) { animation: none; }
 /* travel layer sits above the resting lanes so a taxiing strip crosses over them + the corridors */
 .travel-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .travel-layer .slot { overflow: visible; }

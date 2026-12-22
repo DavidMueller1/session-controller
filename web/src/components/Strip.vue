@@ -22,6 +22,13 @@ const parked = computed(() => isParked(props.aircraft) && !landed.value);
 const flashing = computed(() => isFlashing(props.aircraft) && !landed.value);
 const mia = computed(() => isMia(props.aircraft));
 const hangared = computed(() => !!props.aircraft.hangar && !landed.value);
+// when a hangar strip comes back on its own: shown where the note goes (under the note, if any)
+const hangarBack = computed(() => {
+  const until = hangared.value ? props.aircraft.hangar?.until : null;
+  const u = hangarUntil(until);
+  if (!until || !u) return null;
+  return new Date(until).toDateString() === new Date().toDateString() ? `Back at ${u}` : `Back ${u}`;
+});
 // "Approach" is now a flag (merged PR → ready to land), not a lane — a badge that can ride
 // on any non-landed strip, alongside its state badge (e.g. Needs you + Approach).
 const approaching = computed(() => !!props.aircraft.approach && !landed.value);
@@ -215,11 +222,7 @@ const message = computed(() => {
 });
 // a state the lane doesn't already say (MIA rail and Go-around)
 const stateBadge = computed(() => {
-  if (hangared.value) {
-    const u = hangarUntil(props.aircraft.hangar?.until);
-    return u ? { label: `until ${u}`, title: "back on the board then, or as soon as it runs again" } : null;
-  }
-  if (landed.value || parked.value) return null;
+  if (hangared.value || landed.value || parked.value) return null;
   if (mia.value) return { label: "MIA", title: "no activity for 5+ min — still flying, but lost contact" };
   const s = props.aircraft.state;
   if (s === "error") return { label: meta.value.label, title: "the last turn ended in an error", error: true };
@@ -232,12 +235,103 @@ const hangarMenu = ref(false);
 const hangarMenuPos = ref({ x: 0, y: 0 });
 const hangarMenuEl = ref<HTMLElement | null>(null);
 const presets = computed(() => (hangarMenu.value ? hangarPresets() : []));
+// a time of your own: one of the next two weeks, and a time of day
+const HANGAR_TIMES = ["08:00", "09:00", "12:00", "14:00", "17:00"];
+// two weeks at a time, paged with the arrows; the picked day is kept as a date, so it survives paging
+const pickPage = ref(0);
+const pickDay = ref(0); // local midnight of the picked day
+const todayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const pickDays = computed(() =>
+  Array.from({ length: 14 }, (_, i) => {
+    const d = todayStart();
+    d.setDate(d.getDate() + pickPage.value * 14 + i);
+    return d;
+  }),
+);
+const pickRange = computed(() => {
+  const ds = pickDays.value;
+  const m = (d: Date) => d.toLocaleDateString(undefined, { month: "short" });
+  const a = m(ds[0]);
+  const b = m(ds[ds.length - 1]);
+  const y = ds[0].getFullYear() !== todayStart().getFullYear() || ds[ds.length - 1].getFullYear() !== ds[0].getFullYear() ? ` ${ds[ds.length - 1].getFullYear()}` : "";
+  return (a === b ? a : `${a} – ${b}`) + y;
+});
+const pickH = ref("09");
+const pickM = ref("00");
+const pickTime = computed({
+  get: () => `${pickH.value}:${pickM.value}`,
+  set: (t: string) => ([pickH.value, pickM.value] = t.split(":")),
+});
+// typing the hour moves on to the minutes once it can't grow any further (two digits, or 3–9)
+const minEl = ref<HTMLInputElement | null>(null);
+const hourEl = ref<HTMLInputElement | null>(null);
+// the first digit typed after focusing a field starts it over, wherever the caret ended up
+let fresh = false;
+const typed = (e: Event) => {
+  const ie = e as InputEvent;
+  const all = (e.target as HTMLInputElement).value.replace(/\D/g, "");
+  const out = fresh && ie.data && /^\d$/.test(ie.data) ? ie.data : all.slice(0, 2);
+  fresh = false;
+  return out;
+};
+function onHour(e: Event) {
+  const v = typed(e);
+  (e.target as HTMLInputElement).value = v;
+  pickH.value = v;
+  if (v.length === 2 || (v.length === 1 && +v > 2)) {
+    if (v.length === 1) pickH.value = `0${v}`;
+    minEl.value?.focus();
+    minEl.value?.select();
+  }
+}
+function onHourKey(e: KeyboardEvent) {
+  if (e.key !== ":" && e.key !== "Enter") return;
+  if (e.key === ":") e.preventDefault();
+  if (pickH.value.length === 1) pickH.value = `0${pickH.value}`;
+  if (e.key === ":") minEl.value?.focus();
+}
+// after the click that focused it has placed the caret, so the next digit replaces the field
+function selectSoon(e: FocusEvent) {
+  const el = e.target as HTMLInputElement;
+  fresh = true;
+  requestAnimationFrame(() => el.select());
+}
+function onMinute(e: Event) {
+  pickM.value = typed(e);
+  (e.target as HTMLInputElement).value = pickM.value;
+}
+function onMinuteKey(e: KeyboardEvent) {
+  if (e.key === "Backspace" && !pickM.value) {
+    e.preventDefault();
+    hourEl.value?.focus();
+  }
+}
+const pickAt = computed(() => {
+  const m = /^(\d{1,2}):(\d{1,2})$/.exec(pickTime.value.trim());
+  const day = pickDay.value ? new Date(pickDay.value) : null;
+  if (!m || !day || +m[1] > 23 || +m[2] > 59) return null;
+  const d = new Date(day);
+  d.setHours(+m[1], +m[2], 0, 0);
+  return d.getTime() > Date.now() ? d.getTime() : null;
+});
+const pickLabel = computed(() =>
+  pickAt.value
+    ? new Date(pickAt.value).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    : "pick a time in the future",
+);
+const weekday = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short" }).replace(".", "");
 function toggleHangar(e: MouseEvent) {
   const open = !hangarMenu.value;
   closeMenus();
   if (!open) return;
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   hangarMenuPos.value = { x: Math.round(r.left), y: Math.round(r.bottom + 4) };
+  const tomorrow = todayStart();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  pickPage.value = 0;
+  pickDay.value = tomorrow.getTime();
+  pickH.value = "09";
+  pickM.value = "00";
   hangarMenu.value = true;
   nextTick(() => { placeMenu(r, hangarMenuEl.value, hangarMenuPos); addDismiss(); });
 }
@@ -306,6 +400,11 @@ function commitNote() {
           <i class="ti ti-pin"></i><span>{{ aircraft.note }}</span>
           <button class="icon" aria-label="remove note" title="Remove note" @click="emit('removeNote', aircraft.id)"><i class="ti ti-x"></i></button>
         </div>
+        <div v-if="hangarBack" class="hangar-back"><i class="ti ti-clock"></i>{{ hangarBack }}</div>
+        <div v-else class="under" :title="message.text">{{ message.text }}</div>
+      </div>
+      <div v-else-if="hangarBack" class="msg noted">
+        <div class="hangar-back" title="or as soon as it runs again"><i class="ti ti-clock"></i>{{ hangarBack }}</div>
         <div class="under" :title="message.text">{{ message.text }}</div>
       </div>
       <div v-else class="msg" :class="{ ask: message.ask, live: aircraft.state === 'working' }" :title="message.text">
@@ -381,12 +480,44 @@ function commitNote() {
   </Teleport>
 
   <Teleport to="body">
-    <div v-if="hangarMenu" ref="hangarMenuEl" class="dev-menu" :style="{ left: hangarMenuPos.x + 'px', top: hangarMenuPos.y + 'px' }">
+    <div v-if="hangarMenu" ref="hangarMenuEl" class="dev-menu hangar-menu" :style="{ left: hangarMenuPos.x + 'px', top: hangarMenuPos.y + 'px' }">
       <div class="dev-menu-h">into the hangar</div>
       <button v-for="p in presets" :key="p.label" class="dev-row" @click="toHangar(p.until)">
         <i class="ti" :class="p.until ? 'ti-clock' : 'ti-player-play'"></i>
         <span class="rl">{{ p.label }}</span>
       </button>
+      <form class="hangar-pick" @submit.prevent="pickAt && toHangar(pickAt)">
+        <div class="hp-head">
+          <span class="dev-menu-h">or until</span>
+          <button type="button" class="hp-nav" :disabled="pickPage === 0" aria-label="Earlier two weeks" @click="pickPage--"><i class="ti ti-chevron-left"></i></button>
+          <span class="hp-range">{{ pickRange }}</span>
+          <button type="button" class="hp-nav" aria-label="Next two weeks" @click="pickPage++"><i class="ti ti-chevron-right"></i></button>
+        </div>
+        <div class="hp-days" role="radiogroup" aria-label="Day">
+          <button
+            v-for="d in pickDays"
+            :key="d.getTime()"
+            type="button"
+            role="radio"
+            :aria-checked="pickDay === d.getTime()"
+            :class="{ on: pickDay === d.getTime(), wknd: d.getDay() === 0 || d.getDay() === 6 }"
+            :title="d.toLocaleDateString()"
+            @click="pickDay = d.getTime()"
+          >
+            <span>{{ d.getTime() === todayStart().getTime() ? "today" : weekday(d) }}</span><b>{{ d.getDate() }}</b>
+          </button>
+        </div>
+        <div class="hp-times">
+          <button v-for="t in HANGAR_TIMES" :key="t" type="button" :class="{ on: pickTime === t }" @click="pickTime = t">{{ t }}</button>
+          <span class="hp-hm mono">
+            <input id="hangar-hour" ref="hourEl" :value="pickH" inputmode="numeric" aria-label="Hour" @input="onHour" @focus="selectSoon" @keydown="onHourKey" />:<input id="hangar-minute" ref="minEl" :value="pickM" inputmode="numeric" aria-label="Minute" @input="onMinute" @keydown="onMinuteKey" @blur="pickM.length === 1 && (pickM = `0${pickM}`)" @focus="selectSoon" />
+          </span>
+        </div>
+        <div class="hp-go">
+          <span :class="{ bad: !pickAt }"><i class="ti ti-clock"></i> {{ pickLabel }}</span>
+          <button type="submit" :disabled="!pickAt">Put away</button>
+        </div>
+      </form>
     </div>
   </Teleport>
 
@@ -458,6 +589,7 @@ a.strip { color: inherit; text-decoration: none; }
 .msg.noted { display: block; }
 .note-msg { display: flex; align-items: center; color: var(--parked); }
 .note-msg > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hangar-back { display: flex; align-items: center; color: var(--lane-c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .under { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
 .note-msg .icon { opacity: 0; }
 .strip:hover .note-msg .icon { opacity: 0.7; }
@@ -509,6 +641,35 @@ a.strip { color: inherit; text-decoration: none; }
 .dev-row .rp { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 12px; color: var(--text-hi); }
 .dev-row .rl { font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
 .dev-row .rbest { font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--green); border: 0.5px solid color-mix(in srgb, var(--green) 45%, transparent); border-radius: 5px; padding: 1px 4px; flex: none; }
+.hangar-menu { width: 300px; max-width: calc(100vw - 16px); }
+.hangar-pick { border-top: 0.5px solid var(--border); margin-top: 3px; padding: 2px 4px 4px; display: flex; flex-direction: column; gap: 6px; }
+.hp-head { display: flex; align-items: center; gap: 2px; padding: 4px 0 0 3px; }
+.hp-head .dev-menu-h { padding: 0; margin-right: auto; }
+.hp-range { font-size: 11px; color: var(--text-dim); min-width: 74px; text-align: center; }
+.hp-nav { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-dim); font-size: 13px; }
+.hp-nav:hover { background: var(--chip); color: var(--text); }
+.hp-nav:disabled { opacity: 0.3; cursor: default; background: none; }
+.hp-nav:focus-visible { outline: 1px solid var(--hangar, #3fa7a3); }
+.hp-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.hp-days button, .hp-times button { border: 0.5px solid transparent; background: transparent; color: var(--text-dim); border-radius: 6px; cursor: pointer; font: inherit; }
+.hp-days button { display: flex; flex-direction: column; align-items: center; padding: 3px 0 4px; line-height: 1.15; }
+.hp-days span { font-size: 9.5px; color: var(--text-faint); }
+.hp-days b { font-size: 12.5px; font-weight: 500; }
+.hp-days button.wknd b { color: var(--text-faint); }
+.hp-days button:hover, .hp-times button:hover { background: var(--chip); color: var(--text); }
+.hp-days button.on, .hp-times button.on { background: color-mix(in srgb, var(--hangar, #3fa7a3) 22%, transparent); border-color: color-mix(in srgb, var(--hangar, #3fa7a3) 60%, transparent); color: var(--text-hi); }
+.hp-days button.on span { color: var(--text-dim); }
+.hp-times { display: flex; gap: 3px; align-items: center; }
+.hp-times button { font-size: 11px; padding: 3px 5px; font-variant-numeric: tabular-nums; }
+.hp-hm { margin-left: auto; display: inline-flex; align-items: center; font-size: 11px; color: var(--text-faint); background: var(--bg); border: 0.5px solid var(--border); border-radius: 6px; padding: 0 3px; }
+.hp-hm:focus-within { border-color: var(--hangar, #3fa7a3); }
+.hp-hm input { width: 19px; font: inherit; text-align: center; color: var(--text); background: transparent; border: none; padding: 3px 0; }
+.hp-hm input:focus { outline: none; background: color-mix(in srgb, var(--hangar, #3fa7a3) 22%, transparent); border-radius: 3px; }
+.hp-go { display: flex; align-items: center; gap: 8px; padding: 2px 2px 0; }
+.hp-go span { flex: 1; min-width: 0; font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-go span.bad { color: var(--text-faint); }
+.hp-go button { flex: none; font-size: 11px; color: var(--bg); background: var(--hangar, #3fa7a3); border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-weight: 500; }
+.hp-go button:disabled { opacity: 0.35; cursor: default; }
 .dev-row .rx { font-size: 12px; color: var(--text-faint); flex: none; opacity: 0; }
 .dev-row:hover .rx { opacity: 1; }
 </style>

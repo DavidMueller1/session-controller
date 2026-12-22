@@ -3,6 +3,11 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 196 — 2026-12-22
+- Hangar: besides the presets you can pick your own date and time for a session to come back on the board. When it comes back now reads in full on the strip ("Back at 16:00", "Back Tue 09:00"), where the note goes, or right under the note if it has one.
+- Folding and unfolding the left rail (Hangar and MIA) now slides smoothly, with the taxiways and lanes following along.
+- Holding strips that need you flash again (broken in build 195).
+
 ## Build 195 — 2026-12-22
 - Smoother taxiing: a strip changing lanes now fills with its lane colour from its edge and rolls off as a coloured marker, follows the taxiways' curves (slowing into each turn) and pulls the colour back into its edge on arrival. Long trips across the board no longer drag. While Hangar and MIA are folded away, a strip heading there hops off the taxiway into their label like a dive into water (and pops back out of it when it leaves).
 - Strips no longer flicker or jump right after changing lanes.
