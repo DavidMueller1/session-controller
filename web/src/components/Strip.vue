@@ -244,19 +244,19 @@ function commitNote() {
     class="strip"
     :class="{ flash: flashing, parked, landed, mia, 'in-app': !!href, selected }"
     :href="href"
-    :style="selected ? { '--sel': spineColor } : undefined"
+    :style="{ '--lane-c': spineColor }"
     :draggable="href ? 'false' : undefined"
     :data-fid="aircraft.id"
     :title="href ? 'Open the terminal (⌘-click: new tab)' : 'Open the session\'s window (terminal / PhpStorm / Claude)'"
     @click.capture="onControlClick"
     @click="onStripClick"
   >
-    <div class="spine" :style="{ background: spineColor }"></div>
+    <div class="spine"></div>
     <div class="body">
       <div class="cs">
         <span v-if="host" class="host" :title="host.label"><i v-if="host.icon" class="ti" :class="host.icon"></i><span v-else class="host-svg" v-html="host.svg"></span></span>
         <span class="title" title="Details" @click.stop="onTitleClick">{{ aircraft.title || aircraft.id }}</span>
-        <span class="age" :style="{ color: spineColor }" title="time in this state">{{ age }}</span>
+        <span class="age" title="time in this state">{{ age }}</span>
       </div>
 
       <input
@@ -374,7 +374,7 @@ function commitNote() {
 a.strip { color: inherit; text-decoration: none; }
 /* the strip whose terminal is open in the dock, outlined in its lane's colour */
 /* a real 1px border keeps an even line round the corners; the negative margin takes back the extra half pixel, so nothing shifts */
-.strip.selected { border: 1px solid var(--sel); margin: -0.5px; box-shadow: 0 0 14px color-mix(in srgb, var(--sel) 22%, transparent); }
+.strip.selected { --sel: var(--lane-c); border: 1px solid var(--sel); margin: -0.5px; box-shadow: 0 0 14px color-mix(in srgb, var(--sel) 22%, transparent); }
 .strip { display: flex; background: var(--strip); border: 0.5px solid var(--border); border-radius: 8px; overflow: hidden; animation: strip-in 0.3s ease; cursor: pointer; transition: background-color 0.12s ease; }
 .strip.parked { background: var(--strip-parked); }
 /* the strip body opens the session on click — a faint lift on hover hints at that. a
@@ -387,12 +387,12 @@ a.strip { color: inherit; text-decoration: none; }
 .strip.flash { animation: flash 1s ease-in-out infinite; }
 .strip.landed { opacity: 0.9; }
 .strip.mia { opacity: 0.7; }
-.spine { width: 4px; flex: none; }
+.spine { width: 4px; flex: none; background: var(--lane-c); }
 .body { flex: 1; min-width: 0; min-height: 0; padding: 8px 10px 7px; display: flex; flex-direction: column; gap: 4px; }
 .cs { display: flex; align-items: center; gap: 6px; flex: none; }
 .title { font-size: 13px; font-weight: 500; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: pointer; }
 .title:hover { text-decoration: underline; text-decoration-color: var(--gray); text-underline-offset: 2px; }
-.age { margin-left: auto; flex: none; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.age { color: var(--lane-c); margin-left: auto; flex: none; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .host { flex: none; display: inline-flex; align-items: center; color: var(--text-faint); font-size: 12px; opacity: 0.8; }
 .host-svg { display: inline-flex; width: 11px; height: 11px; }
 .host-svg :deep(svg) { width: 11px; height: 11px; }

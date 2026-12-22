@@ -415,8 +415,25 @@ function exitClearTime(sLane: Lane, from: Rect, dLane: Lane, to: Rect): number {
   return morphMs() + plan.timeForArc(plan.firstLegDist) + 40;
 }
 
-function glide(el: HTMLElement, from: Rect, to: Rect, delay = 0): void {
+// fade the strip's lane colour (spine, age, selection) from where it was to where it is now
+function fadeLaneColor(el: HTMLElement, fromColor: string | undefined, duration: number, offsets: [number, number] = [0, 1]): void {
+  const strip = el.matches(".strip") ? el : el.querySelector<HTMLElement>(".strip");
+  const toColor = strip?.style.getPropertyValue("--lane-c");
+  if (!strip || !fromColor || !toColor || fromColor === toColor) return;
+  strip.animate(
+    [
+      { "--lane-c": fromColor, offset: 0 },
+      { "--lane-c": fromColor, offset: offsets[0] },
+      { "--lane-c": toColor, offset: offsets[1] },
+      { "--lane-c": toColor, offset: 1 },
+    ] as Keyframe[],
+    { duration, easing: "linear" },
+  );
+}
+
+function glide(el: HTMLElement, from: Rect, to: Rect, delay = 0, fromColor?: string): void {
   const dist = Math.hypot(to.x + to.w / 2 - (from.x + from.w / 2), to.y + to.h / 2 - (from.y + from.h / 2));
+  if (fromColor) fadeLaneColor(el, fromColor, travelDuration(dist));
   el.animate(
     [
       { transform: `translate(${from.x}px, ${from.y}px)`, width: `${from.w}px`, height: `${from.h}px` },
@@ -431,14 +448,27 @@ function glide(el: HTMLElement, from: Rect, to: Rect, delay = 0): void {
 // its lane's list. Same trapezoidal-velocity profile as before — the beloved slide, intact.
 function puckTravel(el: HTMLElement, sLane: Lane, from: Rect, dLane: Lane, to: Rect, onDone: () => void): void {
   const plan = planTaxi(sLane, from, dLane, to);
-  if (plan.S <= 0.5 || plan.T <= 1) { glide(el, from, to); onDone(); return; }
-  el.style.setProperty("--puck", LANE_COLOR[dLane] ?? "#7d8590");
+  const fromColor = LANE_COLOR[sLane];
+  if (plan.S <= 0.5 || plan.T <= 1) { glide(el, from, to, 0, fromColor); onDone(); return; }
+  const toColor = el.querySelector<HTMLElement>(".strip")?.style.getPropertyValue("--lane-c") || LANE_COLOR[dLane] || "#7d8590";
+  el.style.setProperty("--puck", toColor);
   el.classList.add("traveling");
 
   const morph = morphMs();
   const dur = morph + plan.T + morph;
   const m1 = morph / dur;
   const m2 = (morph + plan.T) / dur;
+  // the strip fades out and the puck leaves in the old lane's colour; both arrive in the new one's
+  fadeLaneColor(el, fromColor, dur, [m1, m2]);
+  el.animate(
+    [
+      { "--puck": fromColor, offset: 0 },
+      { "--puck": fromColor, offset: m1 },
+      { "--puck": toColor, offset: m2 },
+      { "--puck": toColor, offset: 1 },
+    ] as Keyframe[],
+    { duration: dur, easing: "linear" },
+  );
 
   const kf: Keyframe[] = [{ transform: `translate(${from.x}px, ${from.y}px)`, width: `${from.w}px`, height: `${from.h}px`, offset: 0, easing: "ease-in" }];
   const N = Math.max(8, Math.min(30, Math.round(plan.T / 35)));

@@ -66,3 +66,7 @@ input:focus, textarea:focus { border-color: var(--amber); }
 .acct-chip { display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 6px 0 4px; border-radius: 6px; color: var(--acct); background: color-mix(in srgb, var(--acct) 14%, transparent); font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; }
 .acct-chip .ti { font-size: 11px; opacity: 0.85; }
 .acct-chip.def { color: var(--text-dim); background: var(--chip); }
+
+/* registered so a lane change can fade a strip's colour instead of switching it */
+@property --puck { syntax: "<color>"; inherits: true; initial-value: #7d8590; }
+@property --lane-c { syntax: "<color>"; inherits: true; initial-value: #7d8590; }
