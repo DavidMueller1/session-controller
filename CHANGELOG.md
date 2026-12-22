@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 193 — 2026-12-22
+- New session lists only your repos, not each of their worktrees: a repo you worked on in a worktree shows up as the repo itself, and a new session there gets its own fresh worktree. To continue in a particular folder, use Browse….
+
 ## Build 192 — 2026-12-22
 - A strip changing lanes now fades from its old lane's colour to the new one on its way, instead of switching colour as it leaves.
 

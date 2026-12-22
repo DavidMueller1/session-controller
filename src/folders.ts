@@ -56,32 +56,30 @@ async function mapLimit<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): 
   return out;
 }
 
-/** every folder sessions ran in, folded to its checkout root, most recently used first */
+/** every folder sessions ran in, folded to its repo's main checkout (a worktree counts for its
+ *  repo: new sessions get a fresh worktree from there), most recently used first */
 export async function knownFolders(used: { project: string | null; lastActivityAt: number | null }[]): Promise<Folder[]> {
   const last = new Map<string, number>();
   for (const u of used) if (u.project) last.set(u.project, Math.max(last.get(u.project) ?? 0, u.lastActivityAt ?? 0));
   const dirs = [...last.keys()].filter((d) => fs.existsSync(d));
   const infos = await mapLimit(dirs, 8, gitInfo);
-  const byPath = new Map<string, Folder>();
-  const add = (f: Folder) => {
-    const cur = byPath.get(f.path);
-    if (!cur || cur.lastUsed < f.lastUsed) byPath.set(f.path, cur ? { ...f, lastUsed: Math.max(cur.lastUsed, f.lastUsed) } : f);
-  };
+  const byPath = new Map<string, number>();
+  const bump = (p: string, at: number) => byPath.set(p, Math.max(byPath.get(p) ?? 0, at));
   dirs.forEach((d, k) => {
     const info = infos[k];
-    const lastUsed = last.get(d) ?? 0;
-    if (!info) return add({ path: d, repo: null, repoRoot: null, branch: null, worktree: false, lastUsed });
-    const repo = path.basename(info.repoRoot);
-    add({ path: info.top, repo, repoRoot: info.repoRoot, branch: info.branch, worktree: info.top !== info.repoRoot, lastUsed });
+    bump(info && fs.existsSync(info.repoRoot) ? info.repoRoot : info?.top ?? d, last.get(d) ?? 0);
   });
-  // the main checkout of a repo you only used through worktrees: needed to branch off a new one
-  for (const f of [...byPath.values()]) {
-    if (f.worktree && f.repoRoot && !byPath.has(f.repoRoot) && fs.existsSync(f.repoRoot)) {
-      const info = await gitInfo(f.repoRoot);
-      add({ path: f.repoRoot, repo: f.repo, repoRoot: f.repoRoot, branch: info?.branch ?? null, worktree: false, lastUsed: 0 });
-    }
-  }
-  return [...byPath.values()].sort((a, b) => b.lastUsed - a.lastUsed);
+  const paths = [...byPath.keys()];
+  const roots = await mapLimit(paths, 8, gitInfo);
+  return paths
+    .map((p, k): Folder => {
+      const info = roots[k];
+      const lastUsed = byPath.get(p) ?? 0;
+      return info
+        ? { path: p, repo: path.basename(info.repoRoot), repoRoot: info.repoRoot, branch: info.branch, worktree: false, lastUsed }
+        : { path: p, repo: null, repoRoot: null, branch: null, worktree: false, lastUsed };
+    })
+    .sort((a, b) => b.lastUsed - a.lastUsed);
 }
 
 /** the native macOS folder picker; null when cancelled */
