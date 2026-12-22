@@ -611,7 +611,7 @@ function dragTerm(e: PointerEvent) {
         <template v-for="h in headerAccounts" :key="h.id">
         <template v-if="h.tag && (h.plan || h.cost)">
           <span class="hdr-div" aria-hidden="true"></span>
-          <span class="acct-tag" :title="`${h.id} Claude account`">{{ h.tag }}</span>
+          <span class="acct-chip acct-tag" :title="`${h.id} Claude account`"><i class="ti ti-user"></i>{{ h.tag.toLowerCase() }}</span>
         </template>
         <span v-if="h.plan && !h.tag" class="hdr-div" aria-hidden="true"></span>
         <span v-if="h.plan" class="stat plan" :class="{ 'no-plan': !h.plan.hasPlan }" :data-tip="h.planTip">
@@ -869,7 +869,7 @@ function dragTerm(e: PointerEvent) {
 .rmp-cap-sect { font-size: 8.5px; line-height: 6.5px; transform: translateY(-1.5px); }
 .stat.plan { display: inline-flex; align-items: center; cursor: help; }
 /* which login the PLAN/API sections after it belong to — same tag as on its strips */
-.acct-tag { align-self: center; color: var(--acct); box-shadow: inset 0 0 0 0.5px var(--acct); border-radius: 4px; padding: 3px 5px 1.3px; font: 600 9px/9.7px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; }
+.acct-tag { align-self: center; }
 .stat.plan.no-plan .rmp { opacity: 0.35; filter: grayscale(1); }
 /* INOP placard: the tape sticker maintenance slaps on an inoperative instrument. Hovering offers
    to hide the section (both faces share one grid cell, so the sticker keeps its size). */

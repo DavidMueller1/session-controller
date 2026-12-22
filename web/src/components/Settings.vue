@@ -312,7 +312,7 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
           </span>
         </div>
         <div v-for="a in accounts" :key="a.id" class="s-acct-row">
-          <span class="s-acct-tag" :class="{ def: a.id === 'default' }">{{ accountTag(a.id) ?? "DEFAULT" }}</span>
+          <span class="acct-chip s-acct-tag" :class="{ def: a.id === 'default' }"><i class="ti ti-user"></i>{{ (accountTag(a.id) ?? "default").toLowerCase() }}</span>
           <span class="s-acct-who" :title="a.dir">
             <template v-if="a.email">{{ a.email }}<span v-if="a.org" class="s-acct-org"> · {{ a.org }}</span></template>
             <span v-else class="s-acct-org">not logged in</span>
@@ -339,13 +339,13 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
         </div>
         <template v-for="sec in sections" :key="sec.id">
           <div class="s-pref" data-setting="sections">
-            <span class="s-plabel">Show plan usage<span v-if="sec.tag" class="s-acct">{{ sec.tag }}</span></span>
+            <span class="s-plabel">Show plan usage<span v-if="sec.tag" class="acct-chip s-acct"><i class="ti ti-user"></i>{{ sec.tag.toLowerCase() }}</span></span>
             <button class="s-toggle" :class="{ on: sec.plan }" @click="emit('toggleSection', 'plan', sec.id)">
               <i class="ti" :class="sec.plan ? 'ti-eye' : 'ti-eye-off'"></i> {{ sec.plan ? "On" : "Off" }}
             </button>
           </div>
           <div class="s-pref" data-setting="sections">
-            <span class="s-plabel">Show API costs<span v-if="sec.tag" class="s-acct">{{ sec.tag }}</span></span>
+            <span class="s-plabel">Show API costs<span v-if="sec.tag" class="acct-chip s-acct"><i class="ti ti-user"></i>{{ sec.tag.toLowerCase() }}</span></span>
             <button class="s-toggle" :class="{ on: sec.api }" @click="emit('toggleSection', 'api', sec.id)">
               <i class="ti" :class="sec.api ? 'ti-eye' : 'ti-eye-off'"></i> {{ sec.api ? "On" : "Off" }}
             </button>
@@ -466,7 +466,7 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
   0%, 100% { background: transparent; box-shadow: none; }
   50% { background: rgba(88, 166, 255, 0.18); box-shadow: inset 0 0 0 1px rgba(88, 166, 255, 0.7); }
 }
-.s-acct { margin-left: 7px; color: var(--acct); box-shadow: inset 0 0 0 0.5px var(--acct); border-radius: 4px; padding: 0 5px; font: 600 9.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
+.s-acct { margin-left: 7px; vertical-align: 1px; }
 .s-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(6, 9, 13, 0.66); display: flex; align-items: center; justify-content: center; padding: 32px; }
 .s-panel { width: min(720px, 94vw); max-height: 82vh; display: flex; flex-direction: column; background: var(--panel); border: 0.5px solid var(--border); border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); overflow: hidden; }
 .s-h { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 0.5px solid var(--border-soft); font-size: 13px; font-weight: 500; color: var(--text); }
@@ -491,8 +491,7 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
 .s-coffee-icon { display: block; flex: none; }
 .s-pref { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .s-acct-row { display: flex; align-items: center; gap: 10px; padding: 2px 0 2px 2px; font-size: 12px; }
-.s-acct-tag { flex: none; min-width: 58px; text-align: center; color: var(--acct); box-shadow: inset 0 0 0 0.5px var(--acct); border-radius: 4px; padding: 0 5px; font: 600 9.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
-.s-acct-tag.def { color: var(--text-dim); box-shadow: inset 0 0 0 0.5px var(--border); }
+.s-acct-tag { flex: none; min-width: 72px; }
 .s-acct-who { flex: 1; min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-acct-org { color: var(--text-faint); }
 .s-acct-warn { flex: none; font-size: 11px; color: var(--amber); }

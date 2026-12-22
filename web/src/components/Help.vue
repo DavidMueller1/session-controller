@@ -129,7 +129,7 @@ const actions = computed<(Entry & { icon: string; title: string })[]>(() => [
               <div class="h-text"><b>Dev-server pill</b><span>A dev server detected in the folder. Click to open it (or pick from several). Green dot = live.</span></div>
             </div>
             <div class="h-item">
-              <span class="h-vis"><span class="hacct">PRIVAT</span></span>
+              <span class="h-vis"><span class="acct-chip"><i class="ti ti-user"></i>privat</span></span>
               <div class="h-text"><b>Account tag</b><span>The session runs under a second Claude login — see below.</span></div>
             </div>
           </div>
@@ -211,6 +211,5 @@ const actions = computed<(Entry & { icon: string; title: string })[]>(() => [
 .h-set { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; color: var(--blue); font-size: 11px; white-space: nowrap; }
 .h-set:hover { text-decoration: underline; text-underline-offset: 2px; }
 .h-set .ti { font-size: 11px; }
-.hacct { font: 10px/10.5px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em; color: var(--acct); box-shadow: inset 0 0 0 0.5px var(--acct); border-radius: 6px; padding: 3.5px 6px 0.5px; }
 .h-note code { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-hi); }
 </style>

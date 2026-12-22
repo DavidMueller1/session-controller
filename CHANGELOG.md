@@ -3,6 +3,11 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 191 — 2026-12-22
+- Account tags (like "privat") are now filled tags with a person icon, on strips, in the header and in Settings, so they no longer look like a merged PR.
+- The MIA rail folds and unfolds with a click anywhere along its height, with arrows right above and below its label; a click on the label itself opens all MIA strips.
+- Smaller polish: the note's ✕ has a round hover in the note colour and sits centred.
+
 ## Build 190 — 2026-12-22
 - Sessions from the Claude desktop app can move into Session Controller: archive one in the Claude app, then choose "Move into Session Controller" in its details. While it's still in the Claude app's list, the button asks you to archive it first.
 - The outline of the selected strip is now even all the way round (its corners looked thicker).

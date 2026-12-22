@@ -76,7 +76,6 @@ function toggleMia(): void {
   miaFolded.value = !miaFolded.value;
   localStorage.setItem("fc-mia-folded", miaFolded.value ? "1" : "0");
 }
-const MIA_TOGGLE_H = 22; // the fold button above the MIA label
 const railW = computed(() => (miaFolded.value ? RAIL_FOLDED_W : RAIL_W));
 const CARD_W = 220;
 const CARD_H = 92; // title + age, two lines of message, facts + actions
@@ -229,7 +228,7 @@ const zones = computed(() => {
   const l = L.value;
   const midH = l.corH2y - LANE_PAD - l.midTop;
   return [
-    { lane: "mia" as Lane, k: "MIA", x: 0, y: TOP + MIA_TOGGLE_H, h: l.H - TOP - 6 - MIA_TOGGLE_H, c: "var(--gray)" },
+    { lane: "mia" as Lane, k: "MIA", x: 0, y: TOP, h: l.H - TOP - 6, c: "var(--gray)" },
     { lane: "inflight" as Lane, k: "In-flight", x: l.laneL, y: TOP, h: l.corH1y - LANE_PAD - TOP, c: "var(--green)" },
     { lane: "holding" as Lane, k: "Holding", x: l.laneL, y: l.midTop, h: midH, c: "var(--amber)" },
     { lane: "parked" as Lane, k: "Parked", x: l.appX + LANE_PAD, y: l.midTop, h: midH, c: "var(--parked)" },
@@ -634,21 +633,31 @@ function onSlotClick(id: string, e: Event): void {
     <div v-for="(c, i) in corridors" :key="'c' + i" class="corridor" :style="{ transform: `translate(${c.x}px, ${c.y}px)`, width: c.w + 'px', height: c.h + 'px', borderRadius: c.radius }"></div>
     <svg class="taxi-svg" :viewBox="`0 0 ${skyW} ${skyH}`" preserveAspectRatio="none"><path :d="taxiPath" /></svg>
 
-    <button
-      class="mia-fold"
-      :style="{ transform: `translate(0px, ${TOP}px)`, width: LABEL_W + 'px', height: MIA_TOGGLE_H - 4 + 'px' }"
-      :aria-label="miaFolded ? 'Show MIA' : 'Fold MIA away'"
-      :title="miaFolded ? 'Show MIA' : 'Fold MIA away'"
-      @click="toggleMia"
-    ><i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i></button>
-    <button
-      v-for="z in zones"
-      :key="z.k"
-      class="lane-label"
-      :style="{ transform: `translate(${z.x}px, ${z.y}px)`, width: LABEL_W + 'px', height: z.h + 'px', color: z.c }"
-      :title="z.lane === 'mia' && miaFolded ? 'Show MIA' : `Open ${z.k} grid`"
-      @click="z.lane === 'mia' && miaFolded ? toggleMia() : (openGrid = z.lane)"
-    ><span>{{ z.k }}<span class="lane-count">{{ listFor(z.lane).value.length }}</span></span></button>
+    <template v-for="z in zones" :key="z.k">
+      <!-- the MIA gutter folds the rail anywhere along its height; only the label opens its grid -->
+      <div
+        v-if="z.lane === 'mia'"
+        class="mia-gutter"
+        role="button"
+        :style="{ transform: `translate(${z.x}px, ${z.y}px)`, width: LABEL_W + 'px', height: z.h + 'px', color: z.c }"
+        :aria-label="miaFolded ? 'Show MIA' : 'Fold MIA away'"
+        :title="miaFolded ? 'Show MIA' : 'Fold MIA away'"
+        @click="toggleMia"
+      >
+        <i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i>
+        <button class="lane-label mia-label" title="Open MIA grid" @click.stop="openGrid = 'mia'">
+          <span>{{ z.k }}<span class="lane-count">{{ listFor(z.lane).value.length }}</span></span>
+        </button>
+        <i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i>
+      </div>
+      <button
+        v-else
+        class="lane-label"
+        :style="{ transform: `translate(${z.x}px, ${z.y}px)`, width: LABEL_W + 'px', height: z.h + 'px', color: z.c }"
+        :title="`Open ${z.k} grid`"
+        @click="openGrid = z.lane"
+      ><span>{{ z.k }}<span class="lane-count">{{ listFor(z.lane).value.length }}</span></span></button>
+    </template>
 
     <!-- resting strips: each lane is a clipped scroll container; strips inside use local coords -->
     <div
@@ -743,8 +752,13 @@ function onSlotClick(id: string, e: Event): void {
 .taxi-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .taxi-svg path { fill: none; stroke: #d9a441; stroke-width: 1.5; stroke-linecap: round; opacity: 0.3; }
 /* lane names double as the "open grid" control */
-.mia-fold { all: unset; position: absolute; top: 0; left: 0; z-index: 3; display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 4px; color: var(--gray); font-size: 12px; }
-.mia-fold:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.mia-gutter { position: absolute; top: 0; left: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; border-radius: 5px; box-sizing: border-box; transition: background-color 0.15s ease; }
+.mia-gutter:hover { background: rgba(255, 255, 255, 0.05); }
+.mia-gutter > .ti { font-size: 11px; opacity: 0.6; transition: opacity 0.15s ease; }
+.mia-gutter:hover > .ti { opacity: 1; }
+/* the label inside the gutter flows in its column instead of covering the whole height */
+.lane-label.mia-label { position: static; transform: none; width: 100%; padding: 4px 0; }
+.lane-label.mia-label .lane-count { position: static; }
 .lane-label { all: unset; position: absolute; top: 0; left: 0; display: flex; align-items: center; justify-content: center; z-index: 3; cursor: pointer; box-sizing: border-box; }
 .lane-label span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: currentColor; white-space: nowrap; opacity: 0.85; transition: opacity 0.15s ease; }
 .lane-label:hover span { opacity: 1; text-decoration: underline; }

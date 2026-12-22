@@ -291,7 +291,7 @@ function commitNote() {
         <button v-else-if="dev" class="dev" :title="devTitle" @click.stop="togglePort">
           <span class="dot"></span>:{{ dev.port }}<span class="more">+{{ candidates.length - 1 }}</span><i class="ti ti-chevron-down caret"></i>
         </button>
-        <span v-if="acct" class="chip acct mono" :title="`${acct.toLowerCase()} Claude account`">{{ acct }}</span>
+        <span v-if="acct" class="acct-chip" :title="`${acct.toLowerCase()} Claude account`"><i class="ti ti-user"></i>{{ acct.toLowerCase() }}</span>
         <span v-if="stateBadge" class="badge clip" :class="{ err: stateBadge.error }" :title="stateBadge.title">{{ stateBadge.label }}</span>
         </span>
 
@@ -410,7 +410,8 @@ a.strip { color: inherit; text-decoration: none; }
 .note-msg > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .under { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
 .note-msg .icon { opacity: 0; }
-.strip:hover .note-msg .icon { opacity: 0.8; }
+.strip:hover .note-msg .icon { opacity: 0.7; }
+.strip:hover .note-msg .icon:hover { opacity: 1; }
 .note-input { font-size: 11px; height: 30px; flex: none; min-width: 0; }
 .facts { flex: none; display: flex; align-items: center; gap: 5px; height: 20px; min-width: 0; }
 /* the facts give way to the actions: they clip, the buttons never do */
@@ -418,7 +419,7 @@ a.strip { color: inherit; text-decoration: none; }
 .badge { font-size: 10px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; background: #1c222c; color: #8b98a8; }
 .badge.err { background: var(--red); color: var(--bg); }
 .badge.clip { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.chip.acct { flex: none; line-height: 10.5px; padding-top: 3.5px; padding-bottom: 0.5px; color: var(--acct); background: none; box-shadow: inset 0 0 0 0.5px var(--acct); font-size: 10px; letter-spacing: 0.06em; }
+.acct-chip { flex: none; }
 .chip { font-size: 11px; color: var(--text-dim); background: var(--chip); border-radius: 6px; padding: 1px 6px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pr { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; border: 0.5px solid; border-radius: 6px; padding: 0 5px; text-decoration: none; }
 .dev { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; color: var(--green); border: 0.5px solid color-mix(in srgb, var(--green) 40%, transparent); border-radius: 6px; padding: 0 5px; text-decoration: none; background: transparent; cursor: pointer; }
@@ -426,8 +427,9 @@ a.strip { color: inherit; text-decoration: none; }
 .dev .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 5px color-mix(in srgb, var(--green) 70%, transparent); }
 .dev .more { color: var(--text-faint); }
 .dev .caret { font-size: 12px; margin-left: -1px; opacity: 0.7; }
-.icon { all: unset; cursor: pointer; display: inline-flex; align-items: center; padding: 1px; margin-left: 4px; border-radius: 4px; font-size: 12px; }
-.icon:hover { background: rgba(255, 255, 255, 0.1); }
+.icon { all: unset; cursor: pointer; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; font-size: 11px; transition: background-color 0.12s ease, opacity 0.12s ease; }
+.icon:hover { background: color-mix(in srgb, var(--parked) 20%, transparent); }
+.msg .icon .ti { margin: 0; font-size: 11px; vertical-align: 0; }
 .acts { margin-left: auto; flex: none; padding-left: 4px; display: inline-flex; gap: 2px; align-items: center; }
 .acts > .act { opacity: 0; transition: opacity 0.12s ease; }
 .strip:hover .acts > .act, .strip:focus-within .acts > .act { opacity: 1; }
