@@ -32,8 +32,9 @@ const emit = defineEmits<{
   dbgReset: [];
 }>();
 
-const LANE_COLOR: Record<string, string> = { inflight: "#3fb950", holding: "#e0a92e", parked: "#e0823c", landed: "#4cc38a", mia: "#7d8590", cold: "#4d5560" };
-const LANE_KEYS = ["inflight", "holding", "parked", "landed", "mia"] as const;
+const LANE_COLOR: Record<string, string> = { inflight: "#3fb950", holding: "#e0a92e", parked: "#e0823c", landed: "#4cc38a", mia: "#7d8590", hangar: "#3fa7a3", cold: "#4d5560" };
+const LANE_KEYS = ["inflight", "holding", "parked", "landed", "mia", "hangar"] as const;
+const RAIL_LANES: Lane[] = ["hangar", "mia"];
 
 // lanes are partitioned + sorted once by App and shared as a prop (no re-derivation here)
 const inflight = computed(() => props.lanes.inflight);
@@ -41,9 +42,10 @@ const holding = computed(() => props.lanes.holding);
 const parked = computed(() => props.lanes.parked);
 const landed = computed(() => props.lanes.landed);
 const mia = computed(() => props.lanes.mia);
-const listMap = { inflight, holding, parked, landed, mia };
+const hangar = computed(() => props.lanes.hangar);
+const listMap = { inflight, holding, parked, landed, mia, hangar };
 const listFor = (k: Lane) => listMap[k as keyof typeof listMap];
-const allAircraft = computed(() => [...inflight.value, ...holding.value, ...parked.value, ...landed.value, ...mia.value]);
+const allAircraft = computed(() => [...inflight.value, ...holding.value, ...parked.value, ...landed.value, ...mia.value, ...hangar.value]);
 
 const stage = ref<HTMLElement | null>(null);
 const skyW = ref(1400);
@@ -81,6 +83,7 @@ const CARD_W = 220;
 const CARD_H = 92; // title + age, two lines of message, facts + actions
 const ROW_H = 96; // (row content = ROW_H - GAP)
 const RAIL_H = 92;
+const RAIL_SEP = 18; // between the hangar list and MIA below it
 const PUCK_W = 44; // travel token — fits inside a corridor in either orientation
 const PUCK_H = 34;
 
@@ -105,7 +108,11 @@ const L = computed(() => {
   const appX = corV2x + COR;
   const appCardX = appX + LANE_PAD + LABEL_W + LGAP;
   const miaCardX = LABEL_W + LGAP;
-  return { W, H, contentX, contentW, laneL, cardX, bandRight, corH1y, midTop, corH2y, corV2x, appX, appCardX, miaCardX, landedY };
+  // the rail splits evenly: the hangar on top, MIA below
+  const railH = H - TOP - 6;
+  const hangarH = Math.floor((railH - RAIL_SEP) / 2);
+  const miaY = TOP + hangarH + RAIL_SEP;
+  return { railH, hangarH, miaY, W, H, contentX, contentW, laneL, cardX, bandRight, corH1y, midTop, corH2y, corV2x, appX, appCardX, miaCardX, landedY };
 });
 
 // each lane's scroll container box (stage coords) + its scroll axis
@@ -117,7 +124,8 @@ const bands = computed<Record<string, Rect & { axis: Axis }>>(() => {
     holding: { x: l.cardX, y: l.midTop, w: l.corV2x - LANE_PAD - l.cardX, h: midH, axis: "y" },
     parked: { x: l.appCardX, y: l.midTop, w: l.bandRight - l.appCardX, h: midH, axis: "y" },
     landed: { x: l.cardX, y: l.landedY, w: l.bandRight - l.cardX, h: CARD_H, axis: "x" },
-    mia: { x: l.miaCardX, y: TOP, w: Math.max(0, railW.value - LANE_PAD - l.miaCardX), h: l.H - TOP - 6, axis: "y" },
+    hangar: { x: l.miaCardX, y: TOP, w: Math.max(0, railW.value - LANE_PAD - l.miaCardX), h: l.hangarH, axis: "y" },
+    mia: { x: l.miaCardX, y: l.miaY, w: Math.max(0, railW.value - LANE_PAD - l.miaCardX), h: l.H - 6 - l.miaY, axis: "y" },
   };
 });
 
@@ -130,6 +138,7 @@ const rects = computed<Record<string, Rect>>(() => {
   parked.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * ROW_H, w: b.parked.w, h: ROW_H - GAP }; });
   landed.value.forEach((a, i) => { r[a.id] = { x: i * (CARD_W + GAP), y: 0, w: CARD_W, h: CARD_H }; });
   mia.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * (RAIL_H + GAP), w: b.mia.w, h: RAIL_H }; });
+  hangar.value.forEach((a, i) => { r[a.id] = { x: 0, y: i * (RAIL_H + GAP), w: b.hangar.w, h: RAIL_H }; });
   return r;
 });
 
@@ -143,11 +152,12 @@ const laneContent = computed<Record<string, Rect>>(() => {
     parked: ext("parked", parked.value.length * ROW_H),
     landed: ext("landed", landed.value.length * (CARD_W + GAP)),
     mia: ext("mia", mia.value.length * (RAIL_H + GAP)),
+    hangar: ext("hangar", hangar.value.length * (RAIL_H + GAP)),
   };
 });
 
 // live scroll containers, wired via function refs in the template
-const laneEls = reactive<Record<string, HTMLElement | null>>({ inflight: null, holding: null, parked: null, landed: null, mia: null });
+const laneEls = reactive<Record<string, HTMLElement | null>>({ inflight: null, holding: null, parked: null, landed: null, mia: null, hangar: null });
 const setLaneEl = (lane: Lane) => (el: unknown) => { laneEls[lane] = el instanceof HTMLElement ? el : null; };
 const laneScroll = (lane: Lane): Pt => { const el = laneEls[lane]; return { x: el?.scrollLeft ?? 0, y: el?.scrollTop ?? 0 }; };
 
@@ -163,7 +173,7 @@ const traveling = reactive(new Set<string>());
 const travelDest = reactive<Record<string, Rect>>({}); // resting stage rect while lifted
 const laneItems = computed<Record<string, Aircraft[]>>(() => {
   const pick = (arr: Aircraft[]) => arr.filter((a) => rects.value[a.id] && !traveling.has(a.id));
-  return { inflight: pick(inflight.value), holding: pick(holding.value), parked: pick(parked.value), landed: pick(landed.value), mia: pick(mia.value) };
+  return { inflight: pick(inflight.value), holding: pick(holding.value), parked: pick(parked.value), landed: pick(landed.value), mia: pick(mia.value), hangar: pick(hangar.value) };
 });
 const travelItems = computed(() => allAircraft.value.filter((a) => traveling.has(a.id)));
 
@@ -228,7 +238,8 @@ const zones = computed(() => {
   const l = L.value;
   const midH = l.corH2y - LANE_PAD - l.midTop;
   return [
-    { lane: "mia" as Lane, k: "MIA", x: 0, y: TOP, h: l.H - TOP - 6, c: "var(--gray)" },
+    { lane: "hangar" as Lane, k: "Hangar", x: 0, y: TOP, h: l.hangarH, c: LANE_COLOR.hangar },
+    { lane: "mia" as Lane, k: "MIA", x: 0, y: l.miaY, h: l.H - 6 - l.miaY, c: "var(--gray)" },
     { lane: "inflight" as Lane, k: "In-flight", x: l.laneL, y: TOP, h: l.corH1y - LANE_PAD - TOP, c: "var(--green)" },
     { lane: "holding" as Lane, k: "Holding", x: l.laneL, y: l.midTop, h: midH, c: "var(--amber)" },
     { lane: "parked" as Lane, k: "Parked", x: l.appX + LANE_PAD, y: l.midTop, h: midH, c: "var(--parked)" },
@@ -342,7 +353,7 @@ let lastAnimSig = "";
 // the along-axis stride between consecutive slots in a lane
 function laneStep(lane: Lane): number {
   if (lane === "inflight" || lane === "landed") return CARD_W + GAP;
-  if (lane === "mia") return RAIL_H + GAP;
+  if (lane === "mia" || lane === "hangar") return RAIL_H + GAP;
   return ROW_H; // holding, parked
 }
 
@@ -663,25 +674,31 @@ function onSlotClick(id: string, e: Event): void {
     <div v-for="(c, i) in corridors" :key="'c' + i" class="corridor" :style="{ transform: `translate(${c.x}px, ${c.y}px)`, width: c.w + 'px', height: c.h + 'px', borderRadius: c.radius }"></div>
     <svg class="taxi-svg" :viewBox="`0 0 ${skyW} ${skyH}`" preserveAspectRatio="none"><path :d="taxiPath" /></svg>
 
-    <template v-for="z in zones" :key="z.k">
-      <!-- the MIA gutter folds the rail anywhere along its height; only the label opens its grid -->
+    <!-- the rail's gutter is one hover target: a click anywhere folds the rail, a label opens its grid -->
+    <div
+      class="mia-gutter"
+      role="button"
+      :style="{ transform: `translate(0px, ${TOP}px)`, width: LABEL_W + 'px', height: L.railH + 'px' }"
+      :aria-label="miaFolded ? 'Show the rail' : 'Fold the rail away'"
+      :title="miaFolded ? 'Show Hangar and MIA' : 'Fold Hangar and MIA away'"
+      @click="toggleMia"
+    >
       <div
-        v-if="z.lane === 'mia'"
-        class="mia-gutter"
-        role="button"
-        :style="{ transform: `translate(${z.x}px, ${z.y}px)`, width: LABEL_W + 'px', height: z.h + 'px', color: z.c }"
-        :aria-label="miaFolded ? 'Show MIA' : 'Fold MIA away'"
-        :title="miaFolded ? 'Show MIA' : 'Fold MIA away'"
-        @click="toggleMia"
+        v-for="z in zones.filter((x) => RAIL_LANES.includes(x.lane))"
+        :key="z.k"
+        class="gutter-part"
+        :style="{ height: z.h + 'px', color: z.c }"
       >
         <i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i>
-        <button class="lane-label mia-label" title="Open MIA grid" @click.stop="openGrid = 'mia'">
+        <button class="lane-label mia-label" :title="`Open ${z.k} grid`" @click.stop="listFor(z.lane).value.length && (openGrid = z.lane)">
           <span>{{ z.k }}<span class="lane-count">{{ listFor(z.lane).value.length }}</span></span>
         </button>
         <i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i>
       </div>
+    </div>
+    <template v-for="z in zones" :key="z.k">
       <button
-        v-else
+        v-if="!RAIL_LANES.includes(z.lane)"
         class="lane-label"
         :style="{ transform: `translate(${z.x}px, ${z.y}px)`, width: LABEL_W + 'px', height: z.h + 'px', color: z.c }"
         :title="`Open ${z.k} grid`"
@@ -693,7 +710,7 @@ function onSlotClick(id: string, e: Event): void {
     <div
       v-for="lane in LANE_KEYS"
       :key="lane"
-      v-show="lane !== 'mia' || !miaFolded"
+      v-show="!RAIL_LANES.includes(lane) || !miaFolded"
       class="lane-scroll"
       :ref="setLaneEl(lane)"
       :style="laneBoxStyle(lane)"
@@ -782,10 +799,11 @@ function onSlotClick(id: string, e: Event): void {
 .taxi-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .taxi-svg path { fill: none; stroke: #d9a441; stroke-width: 1.5; stroke-linecap: round; opacity: 0.3; }
 /* lane names double as the "open grid" control */
-.mia-gutter { position: absolute; top: 0; left: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; border-radius: 5px; box-sizing: border-box; transition: background-color 0.15s ease; }
+.mia-gutter { position: absolute; top: 0; left: 0; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; border-radius: 5px; box-sizing: border-box; transition: background-color 0.15s ease; }
 .mia-gutter:hover { background: rgba(255, 255, 255, 0.05); }
-.mia-gutter > .ti { font-size: 11px; opacity: 0.6; transition: opacity 0.15s ease; }
-.mia-gutter:hover > .ti { opacity: 1; }
+.gutter-part { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.gutter-part > .ti { font-size: 11px; opacity: 0.6; transition: opacity 0.15s ease; }
+.mia-gutter:hover .gutter-part > .ti { opacity: 1; }
 /* the label inside the gutter flows in its column instead of covering the whole height */
 .lane-label.mia-label { position: static; transform: none; width: 100%; padding: 4px 0; }
 .lane-label.mia-label .lane-count { position: static; }

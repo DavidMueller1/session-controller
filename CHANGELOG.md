@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 194 — 2026-12-22
+- Hangar: put a session away for later with the warehouse button on its strip, instead of parking it with a "Pause" note. It sits in its own list above MIA and comes back on its own: at the time you picked (in an hour, tomorrow 9:00, Monday 9:00), as soon as it runs again, or with the plane button. A session running in Session Controller closes its terminal while it's in the hangar; opening it picks the conversation back up.
+
 ## Build 193 — 2026-12-22
 - New session lists only your repos, not each of their worktrees: a repo you worked on in a worktree shows up as the repo itself, and a new session there gets its own fresh worktree. To continue in a particular folder, use Browse….
 

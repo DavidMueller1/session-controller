@@ -58,6 +58,7 @@ async function main(): Promise<void> {
 
   let notes = store.getNotes();
   let landed = store.getLanded();
+  let hangar = store.getHangar();
   // Noted sessions stay on the board at any age — tell the engine not to skip them.
   const syncKeepIds = () => engine.setKeepIds(new Set(Object.keys(notes)));
   syncKeepIds();
@@ -174,7 +175,7 @@ async function main(): Promise<void> {
           )
         : null;
       const costUnpriced = chain.some((c) => c.unpriced);
-      return { ...a, note: notes[a.id] ?? carriedNote ?? null, landed: isLanded, approach, devServer, devCommand, devManaged, devExit, devInstall, costUsd, costTokens, costUnpriced };
+      return { ...a, note: notes[a.id] ?? carriedNote ?? null, hangar: isLanded ? null : hangar.get(a.id) ?? null, landed: isLanded, approach, devServer, devCommand, devManaged, devExit, devInstall, costUsd, costTokens, costUnpriced };
     });
 
   // Persistence: a tracked session with no live file right now is still shown from the
@@ -333,6 +334,26 @@ async function main(): Promise<void> {
   const devTimer = setInterval(() => void refreshDevServers(), CONFIG.devScanMs);
 
   // landed auto-clears when a session works again — it "starts back up" on its own.
+  // The hangar lets go of a strip once its time is up or its session works again (a turn that
+  // started after it went in, so one still finishing when you put it away doesn't count).
+  function wakeHangar(list: DiscoveredSession[] | null): boolean {
+    const now = Date.now();
+    const working = new Map((list ?? []).filter((a) => a.state === "working").map((a) => [a.id, a.stateSince ?? a.lastActivityAt ?? now]));
+    let changed = false;
+    for (const [id, h] of hangar) {
+      const since = working.get(id);
+      if ((h.until != null && now >= h.until) || (since != null && since > h.at)) {
+        store.unsetHangar(id);
+        changed = true;
+      }
+    }
+    if (changed) hangar = store.getHangar();
+    return changed;
+  }
+  setInterval(() => {
+    if (wakeHangar(null)) pushUpdate();
+  }, 30_000).unref();
+
   function autoUnlandOnWork(list: DiscoveredSession[]): void {
     let changed = false;
     for (const a of list) {
@@ -514,6 +535,7 @@ async function main(): Promise<void> {
     }
     autoUnlandOnWork(list);
     autoLandSessions(list);
+    wakeHangar(list);
     recordLiveCost(list);
     const prevCost = JSON.stringify(costByAccount);
     refreshCost();
@@ -664,6 +686,26 @@ async function main(): Promise<void> {
     store.deleteNote(req.params.id);
     notes = store.getNotes();
     syncKeepIds();
+    pushUpdate();
+    return { ok: true, id: req.params.id };
+  });
+
+  // the hangar: set a strip aside for later, optionally until a time; a session running here
+  // has its process ended (opening it resumes it)
+  app.post<{ Params: { id: string }; Body: { until?: number | null } }>("/api/aircraft/:id/hangar", async (req, reply) => {
+    const until = typeof req.body?.until === "number" && req.body.until > Date.now() ? req.body.until : null;
+    const a = fullList().find((x) => x.id === req.params.id);
+    if (a?.state === "working") return reply.code(409).send({ ok: false, error: "Claude is working in this session" });
+    store.setHangar(req.params.id, until);
+    hangar = store.getHangar();
+    appSessions.release(req.params.id);
+    pushUpdate();
+    return { ok: true, id: req.params.id, until };
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/aircraft/:id/hangar", async (req) => {
+    store.unsetHangar(req.params.id);
+    hangar = store.getHangar();
     pushUpdate();
     return { ok: true, id: req.params.id };
   });

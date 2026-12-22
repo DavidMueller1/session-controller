@@ -265,11 +265,12 @@ const orderKey = (a: { stateSince?: number | null; lastActivityAt: number | null
 // Partition into the five rendered lanes in ONE pass (was five filter+sort passes here, and
 // FlightBoard used to re-derive the same five from the same data). Computed once, shared.
 const lanes = computed<LanePartition>(() => {
-  const p: LanePartition = { inflight: [], holding: [], parked: [], landed: [], mia: [] };
+  const p: LanePartition = { inflight: [], holding: [], parked: [], landed: [], mia: [], hangar: [] };
   for (const a of searchedAircraft.value) {
     const l = laneOf(a);
-    if (l === "inflight" || l === "holding" || l === "parked" || l === "landed" || l === "mia") p[l].push(a);
+    if (l === "inflight" || l === "holding" || l === "parked" || l === "landed" || l === "mia" || l === "hangar") p[l].push(a);
   }
+  p.hangar.sort((x, y) => (y.hangar?.at ?? 0) - (x.hangar?.at ?? 0));
   const byTime = (x: Aircraft, y: Aircraft) => orderKey(y) - orderKey(x);
   p.inflight.sort(byTime);
   p.parked.sort(byTime);
@@ -282,6 +283,7 @@ const lanes = computed<LanePartition>(() => {
 });
 const inflight = computed(() => lanes.value.inflight);
 const mia = computed(() => lanes.value.mia);
+const hangar = computed(() => lanes.value.hangar);
 const parked = computed(() => lanes.value.parked);
 const landed = computed(() => lanes.value.landed);
 const holding = computed(() => lanes.value.holding);
@@ -719,10 +721,15 @@ function dragTerm(e: PointerEvent) {
 
     <div v-if="!flight" class="board">
       <!-- LEFT RAIL: MIA — every quiet, non-landed session (lost contact / dormant / done-ish) -->
-      <aside v-if="mia.length" class="mia-rail" :class="{ folded: miaFolded }">
+      <aside v-if="mia.length || hangar.length" class="mia-rail" :class="{ folded: miaFolded }">
         <button class="rail-h" :title="miaFolded ? 'Show MIA' : 'Fold MIA away'" @click="toggleMia">
           <i class="ti" :class="miaFolded ? 'ti-chevron-right' : 'ti-chevron-left'"></i><span class="rail-t">MIA — lost contact</span> <span class="n">{{ mia.length }}</span>
         </button>
+        <div v-if="!miaFolded" class="rail-sub"><i class="ti ti-building-warehouse"></i> Hangar <span class="n">{{ hangar.length }}</span></div>
+        <div v-if="!miaFolded" v-fade class="rail-stack hangar-stack">
+          <Strip v-for="a in hangar" :key="a.id" :aircraft="a" :now="now" @set-note="onSet" @remove-note="onRemove" @land="onLand" @unland="onUnland" @open="onOpen" />
+        </div>
+        <div v-if="!miaFolded" class="rail-sub">MIA <span class="n">{{ mia.length }}</span></div>
         <div v-if="!miaFolded" v-fade class="rail-stack">
           <Strip v-for="a in mia" :key="a.id" :aircraft="a" :now="now" @set-note="onSet" @remove-note="onRemove" @land="onLand" @unland="onUnland" @open="onOpen" />
         </div>
@@ -1026,4 +1033,7 @@ header { flex: none; display: flex; align-items: center; justify-content: space-
 }
 
 @media (max-width: 900px) { .lanes { grid-template-columns: 1fr; } .mia-rail { width: 200px; } }
+.rail-sub { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; margin: 6px 2px 4px; }
+.rail-sub .n { margin-left: auto; }
+.hangar-stack { flex: 1 1 0; }
 </style>

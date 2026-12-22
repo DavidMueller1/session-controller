@@ -29,6 +29,35 @@ export function isMia(a: Aircraft): boolean {
 
 export const LANDED_COLOR = "#2f6f4f";
 export const PARKED_COLOR = "#e0823c"; // keep in sync with --parked in style.css
+export const HANGAR_COLOR = "#3fa7a3";
+
+/** "until …" for a hangar strip: a time today, a weekday this week, else a date */
+export function hangarUntil(until: number | null | undefined): string | null {
+  if (!until) return null;
+  const d = new Date(until);
+  const now = new Date();
+  const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return hm;
+  if (until - now.getTime() < 6 * 86_400_000) return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${hm}`;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** hangar presets: back in an hour, tomorrow morning, Monday morning */
+export function hangarPresets(now = new Date()): { label: string; until: number | null }[] {
+  const at9 = (days: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + days);
+    d.setHours(9, 0, 0, 0);
+    return d.getTime();
+  };
+  const toMonday = ((8 - now.getDay()) % 7) || 7;
+  return [
+    { label: "Until it runs again", until: null },
+    { label: "For an hour", until: now.getTime() + 3_600_000 },
+    { label: "Until tomorrow 9:00", until: at9(1) },
+    { label: "Until Monday 9:00", until: at9(toMonday) },
+  ];
+}
 
 /** the tag for a session under a second Claude login (~/.claude-<name>); null for the default one */
 export function accountTag(account: string | null | undefined): string | null {
@@ -38,6 +67,7 @@ export function accountTag(account: string | null | undefined): string | null {
 export function laneOf(a: Aircraft): Lane {
   if (a.state === "working") return "inflight"; // a thinking session is ALWAYS in-flight
   if (a.landed) return "landed"; // human decision (App splits Landed→Cold by what fits on screen)
+  if (a.hangar) return "hangar"; // set aside for later, until it works again / its time is up
   if (isParked(a)) return "parked"; // a "needs you" strip you've triaged (added a note) → set aside
   return STATE[a.state]?.lane ?? "mia"; // needs-input/error→holding · everything else quiet→MIA rail
   // NB: approach (merged PR) is no longer a lane — it's a badge (see Strip.vue) that can ride
@@ -47,11 +77,12 @@ export function laneOf(a: Aircraft): Lane {
 /** a "needs you" aircraft you've triaged (added a note) is "parked" — set aside in its own
  *  lane, steady rather than flashing for attention */
 export function isParked(a: Aircraft): boolean {
-  return (a.state === "needs-input" || a.state === "error") && !!a.note && !a.landed;
+  return (a.state === "needs-input" || a.state === "error") && !!a.note && !a.landed && !a.hangar;
 }
 
 export function isFlashing(a: Aircraft): boolean {
-  return (a.state === "needs-input" || a.state === "error") && !a.note;
+  // a strip put away in the hangar waits quietly: no flashing, no notification
+  return (a.state === "needs-input" || a.state === "error") && !a.note && !a.hangar;
 }
 
 export function formatAge(ms: number | null): string {

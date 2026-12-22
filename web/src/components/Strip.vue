@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, nextTick, onBeforeUnmount } from "vue";
 import type { Aircraft } from "../types";
-import { STATE, LANDED_COLOR, PARKED_COLOR, hostMeta, accountTag, isParked, isFlashing, isMia, formatAge, devUrl } from "../format";
+import { STATE, LANDED_COLOR, PARKED_COLOR, HANGAR_COLOR, hangarUntil, hangarPresets, hostMeta, accountTag, isParked, isFlashing, isMia, formatAge, devUrl } from "../format";
 import DevLogs from "./DevLogs.vue";
 import StripDetail from "./StripDetail.vue";
 import { sessionUrl, termId } from "../appTerm";
@@ -21,6 +21,7 @@ const landed = computed(() => !!props.aircraft.landed);
 const parked = computed(() => isParked(props.aircraft) && !landed.value);
 const flashing = computed(() => isFlashing(props.aircraft) && !landed.value);
 const mia = computed(() => isMia(props.aircraft));
+const hangared = computed(() => !!props.aircraft.hangar && !landed.value);
 // "Approach" is now a flag (merged PR → ready to land), not a lane — a badge that can ride
 // on any non-landed strip, alongside its state badge (e.g. Needs you + Approach).
 const approaching = computed(() => !!props.aircraft.approach && !landed.value);
@@ -29,7 +30,7 @@ const age = computed(() => {
   const since = props.aircraft.stateSince ?? props.aircraft.lastActivityAt;
   return formatAge(since ? props.now - since : null);
 });
-const spineColor = computed(() => (landed.value ? LANDED_COLOR : parked.value ? PARKED_COLOR : meta.value.color));
+const spineColor = computed(() => (landed.value ? LANDED_COLOR : hangared.value ? HANGAR_COLOR : parked.value ? PARKED_COLOR : meta.value.color));
 
 // clicking the strip body (anywhere that isn't a control) jumps to the session — the common
 // case; the title opens the detail view
@@ -149,10 +150,11 @@ function openPort(p: number) {
 function closeMenus() {
   portMenu.value = false;
   actMenu.value = false;
+  hangarMenu.value = false;
   removeDismiss();
 }
 function onDocClick(e: MouseEvent) {
-  if (!(e.target as HTMLElement).closest(".dev-menu, .dev, .act-trigger")) closeMenus();
+  if (!(e.target as HTMLElement).closest(".dev-menu, .dev, .act-trigger, .hangar-trigger")) closeMenus();
 }
 function addDismiss() {
   document.addEventListener("click", onDocClick, true);
@@ -213,6 +215,10 @@ const message = computed(() => {
 });
 // a state the lane doesn't already say (MIA rail and Go-around)
 const stateBadge = computed(() => {
+  if (hangared.value) {
+    const u = hangarUntil(props.aircraft.hangar?.until);
+    return u ? { label: `until ${u}`, title: "back on the board then, or as soon as it runs again" } : null;
+  }
   if (landed.value || parked.value) return null;
   if (mia.value) return { label: "MIA", title: "no activity for 5+ min — still flying, but lost contact" };
   const s = props.aircraft.state;
@@ -220,6 +226,32 @@ const stateBadge = computed(() => {
   if (s === "suspected-done" || s === "dormant" || s === "unknown") return { label: meta.value.label, title: "lost contact — " + meta.value.label.toLowerCase() };
   return null;
 });
+
+// the hangar: set the strip aside for later (a session running here closes its terminal)
+const hangarMenu = ref(false);
+const hangarMenuPos = ref({ x: 0, y: 0 });
+const hangarMenuEl = ref<HTMLElement | null>(null);
+const presets = computed(() => (hangarMenu.value ? hangarPresets() : []));
+function toggleHangar(e: MouseEvent) {
+  const open = !hangarMenu.value;
+  closeMenus();
+  if (!open) return;
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  hangarMenuPos.value = { x: Math.round(r.left), y: Math.round(r.bottom + 4) };
+  hangarMenu.value = true;
+  nextTick(() => { placeMenu(r, hangarMenuEl.value, hangarMenuPos); addDismiss(); });
+}
+async function toHangar(until: number | null) {
+  closeMenus();
+  await fetch(`/api/aircraft/${encodeURIComponent(props.aircraft.id)}/hangar`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ until }),
+  });
+}
+async function outOfHangar() {
+  await fetch(`/api/aircraft/${encodeURIComponent(props.aircraft.id)}/hangar`, { method: "DELETE" });
+}
 
 const editing = ref(false);
 const draft = ref("");
@@ -242,7 +274,7 @@ function commitNote() {
   <component
     :is="href ? 'a' : 'div'"
     class="strip"
-    :class="{ flash: flashing, parked, landed, mia, 'in-app': !!href, selected }"
+    :class="{ flash: flashing, parked, landed, mia, hangared, 'in-app': !!href, selected }"
     :href="href"
     :style="{ '--lane-c': spineColor }"
     :draggable="href ? 'false' : undefined"
@@ -308,6 +340,13 @@ function commitNote() {
           >
             <i class="ti" :class="installing ? 'ti-loader-2 spin' : devManaged ? 'ti-player-stop' : 'ti-server-2'"></i>
           </button>
+          <button v-if="hangared" class="act" title="Back on the board" @click="outOfHangar"><i class="ti ti-plane-departure"></i></button>
+          <button
+            v-else-if="!landed && aircraft.state !== 'working'"
+            class="act hangar-trigger"
+            title="Into the hangar — set it aside for later"
+            @click.stop="toggleHangar"
+          ><i class="ti ti-building-warehouse"></i></button>
           <button v-if="landed" class="act" title="Undo landing" @click="emit('unland', aircraft.id)"><i class="ti ti-arrow-back-up"></i></button>
           <button v-else class="act land" :class="{ cleared: approaching }" :title="approaching ? 'PR merged — cleared to land' : 'Mark landed'" @click="emit('land', aircraft.id)">
             <i class="ti ti-plane-arrival"></i><span v-if="approaching">land</span>
@@ -337,6 +376,16 @@ function commitNote() {
         <span class="rl">{{ c.label }}</span>
         <span v-if="c.port === dev.port" class="rbest">best guess</span>
         <i class="ti ti-external-link rx"></i>
+      </button>
+    </div>
+  </Teleport>
+
+  <Teleport to="body">
+    <div v-if="hangarMenu" ref="hangarMenuEl" class="dev-menu" :style="{ left: hangarMenuPos.x + 'px', top: hangarMenuPos.y + 'px' }">
+      <div class="dev-menu-h">into the hangar</div>
+      <button v-for="p in presets" :key="p.label" class="dev-row" @click="toHangar(p.until)">
+        <i class="ti" :class="p.until ? 'ti-clock' : 'ti-player-play'"></i>
+        <span class="rl">{{ p.label }}</span>
       </button>
     </div>
   </Teleport>
@@ -387,6 +436,7 @@ a.strip { color: inherit; text-decoration: none; }
 .strip.flash { animation: flash 1s ease-in-out infinite; }
 .strip.landed { opacity: 0.9; }
 .strip.mia { opacity: 0.7; }
+.strip.hangared { opacity: 0.75; }
 .spine { width: 4px; flex: none; background: var(--lane-c); }
 .body { flex: 1; min-width: 0; min-height: 0; padding: 8px 10px 7px; display: flex; flex-direction: column; gap: 4px; }
 .cs { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -403,7 +453,7 @@ a.strip { color: inherit; text-decoration: none; }
 .msg.ask .ti { color: var(--amber, #e0a92e); }
 .msg.live { color: var(--text-faint); font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 10.5px; }
 .msg.live .ti { color: var(--green); }
-.strip.landed .msg, .strip.mia .msg { color: var(--text-faint); }
+.strip.landed .msg, .strip.mia .msg, .strip.hangared .msg { color: var(--text-faint); }
 /* a note is what parks a strip: it takes the message's place, in the Parked colour */
 .msg.noted { display: block; }
 .note-msg { display: flex; align-items: center; color: var(--parked); }

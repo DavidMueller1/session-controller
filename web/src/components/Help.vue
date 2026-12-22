@@ -24,7 +24,8 @@ type Entry = { desc: string; setting?: SettingKey };
 const lanes = computed<(Entry & { name: string; color: string })[]>(() => [
   { name: "In-flight", color: "#3fb950", desc: "Actively working or thinking." },
   { name: "Holding", color: "#e0a92e", desc: "Finished a turn and waiting on you — the strip flashes for attention." },
-  { name: "Parked", color: "#e0823c", desc: "A “needs you” strip you triaged by adding a note — set aside, calm." },
+  { name: "Parked", color: "#e0823c", desc: "A “needs you” strip you triaged by adding a note, e.g. who it waits on." },
+  { name: "Hangar", color: "#3fa7a3", desc: "Sessions you put away for later (the warehouse button on a strip), above MIA. Back on the board when its time is up, as soon as it runs again, or with the plane button. A session running in Session Controller closes its terminal there; opening it picks it back up." },
   { name: "MIA", color: "#7d8590", desc: "Lost contact: quiet 5+ min, wrapped up, or dormant. Still tracked — nothing vanishes." },
   { name: "Landed", color: "#4cc38a", desc: `You marked it done. Only the newest ${cfg.value.landedKeep} landings stay on the board.`, setting: "landedKeep" },
 ]);

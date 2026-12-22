@@ -62,6 +62,8 @@ export interface Aircraft {
   lastEventSummary: string;
   /** Claude's latest words to you — its last text, or the question it asked */
   said?: { kind: "text" | "ask"; text: string } | null;
+  /** set aside in the hangar: when, and until when (null: until it works again or by hand) */
+  hangar?: { at: number; until: number | null } | null;
   /** archived in the Claude desktop app (its process may still run there) */
   desktopArchived?: boolean;
   /** its latest tool call, in a few words */
@@ -121,7 +123,7 @@ export interface CostSummary {
 /** a Settings row other views can link to (Help) — Settings scrolls to and highlights it */
 export type SettingKey = "dormant" | "landedKeep" | "autoLand" | "reopenBranch" | "itermLayout" | "embeddedSessions" | "accounts" | "sections";
 
-export type Lane = "inflight" | "mia" | "holding" | "parked" | "cold" | "landed";
+export type Lane = "inflight" | "mia" | "hangar" | "holding" | "parked" | "cold" | "landed";
 
 /** the board's five rendered lanes, partitioned + sorted once and shared (App + FlightBoard) */
 export interface LanePartition {
@@ -130,6 +132,7 @@ export interface LanePartition {
   parked: Aircraft[];
   landed: Aircraft[];
   mia: Aircraft[];
+  hangar: Aircraft[];
 }
 
 export interface AnthropicStatus {

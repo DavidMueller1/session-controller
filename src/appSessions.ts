@@ -372,5 +372,11 @@ export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; s
     },
   );
 
-  return { pty, pending, decorate, track, owns: (id: string) => appIds.has(id) };
+  // a session put away in the hangar frees its terminal; opening it later resumes the conversation
+  const release = (id: string): void => {
+    const key = appIds.has(id) ? ptyKeyFor(id) : null;
+    if (key) pty.kill(key, "SIGTERM");
+  };
+
+  return { pty, pending, decorate, track, release, owns: (id: string) => appIds.has(id) };
 }

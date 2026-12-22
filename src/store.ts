@@ -100,6 +100,13 @@ export class Store {
         trigger TEXT NOT NULL,
         at      INTEGER NOT NULL
       );
+      /* strips set aside in the hangar: off the board until \`until\` (if set), until the session
+         works again, or until taken out by hand */
+      CREATE TABLE IF NOT EXISTS hangar (
+        id    TEXT PRIMARY KEY,
+        at    INTEGER NOT NULL,
+        until INTEGER
+      );
       CREATE TABLE IF NOT EXISTS settings (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -262,6 +269,20 @@ export class Store {
          ON CONFLICT(id) DO NOTHING`,
       )
       .run(before).changes;
+  }
+
+  /** id → when it went into the hangar, and until when (null: until it works again / by hand) */
+  getHangar(): Map<string, { at: number; until: number | null }> {
+    const rows = this.db.prepare(`SELECT id, at, until FROM hangar`).all() as { id: string; at: number; until: number | null }[];
+    return new Map(rows.map((r) => [r.id, { at: r.at, until: r.until }]));
+  }
+
+  setHangar(id: string, until: number | null): void {
+    this.db.prepare(`INSERT INTO hangar (id, at, until) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at, until = excluded.until`).run(id, Date.now(), until);
+  }
+
+  unsetHangar(id: string): void {
+    this.db.prepare(`DELETE FROM hangar WHERE id = ?`).run(id);
   }
 
   setLanded(id: string): void {
