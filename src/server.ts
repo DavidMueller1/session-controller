@@ -225,7 +225,16 @@ async function main(): Promise<void> {
     }
   };
   const pushUpdate = () => broadcast({ type: "update", ts: Date.now(), aircraft: fullList() });
-  const appSessions = setupAppSessions(app, { engine, store, list: () => fullList(), push: pushUpdate });
+  const appSessions = setupAppSessions(app, {
+    engine,
+    store,
+    list: () => fullList(),
+    push: pushUpdate,
+    land: (id) => {
+      store.setLanded(id);
+      landed = store.getLanded();
+    },
+  });
 
   // Backfill the lifetime ledger in the background — the first run over a long history
   // reads a lot of AV-scanned files, so it must never block the board coming up. After

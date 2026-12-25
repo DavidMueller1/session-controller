@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 199 — 2026-12-25
+- /clear (or /resume of another conversation) in a session running in Session Controller no longer leaves a second strip behind: the conversation it replaced lands. /branch still keeps the original as its own strip.
+
 ## Build 198 — 2026-12-22
 - The spinner on a working strip spins again.
 

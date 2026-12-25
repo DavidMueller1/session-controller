@@ -68,7 +68,7 @@ const isDir = (p: string) => {
  * Claude sessions that run inside Session Controller: their terminals live in the pty-host,
  * the board shows them as link strips and the web UI attaches over /pty/<id>.
  */
-export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; store: Store; list: () => DiscoveredSession[]; push: () => void }) {
+export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; store: Store; list: () => DiscoveredSession[]; push: () => void; land: (id: string) => void }) {
   const { engine, store } = deps;
   const pty = new PtyClient(path.dirname(CONFIG.dbPath));
   void pty.connectIfRunning();
@@ -111,7 +111,41 @@ export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; s
   // Keep the set current: a session that now runs in one of our terminals joins it; one resumed in
   // iTerm (or anywhere else) after it ran here leaves it.
   const releasing = new Set<string>();
+  // the conversation each of our terminals last showed: /clear (or /resume of another one) swaps it
+  // for a new session id in the same terminal, and the one it left is done with
+  const shownIn = new Map<string, string>();
+  const switchedAt = new Map<string, number>();
+  function followSwitches(list: DiscoveredSession[]): void {
+    const byId = new Map(list.map((a) => [a.id, a]));
+    for (const s of pty.sessions.values()) {
+      if (s.exitedAt != null) continue;
+      const now = engine.sessionIdByPid(s.pid) ?? s.id;
+      const before = shownIn.get(s.id);
+      if (!before || before === now || !appIds.has(before)) {
+        shownIn.set(s.id, now);
+        switchedAt.delete(s.id);
+        continue;
+      }
+      // /branch leaves the original as a conversation of its own (it may even reopen): its fork's
+      // transcript says so, and shows up right away (it copies the history). A /clear session has
+      // none until its first prompt, so a switch whose transcript doesn't come counts as a /clear.
+      const next = byId.get(now);
+      if (!next) {
+        const since = switchedAt.get(s.id) ?? Date.now();
+        switchedAt.set(s.id, since);
+        if (Date.now() - since < 10_000) continue;
+      }
+      shownIn.set(s.id, now);
+      switchedAt.delete(s.id);
+      if (next?.forkedFrom?.parentId === before) continue;
+      appIds.delete(before);
+      saveIds();
+      deps.land(before);
+      deps.push();
+    }
+  }
   async function track(list: DiscoveredSession[]): Promise<void> {
+    followSwitches(list);
     for (const a of list) {
       if (!appIds.has(a.id) && ptyKeyFor(a.id) && engine.registryEntry(a.id)) {
         appIds.add(a.id);
