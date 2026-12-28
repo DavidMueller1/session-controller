@@ -406,6 +406,66 @@ export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; s
     },
   );
 
+  // All terminal viewers of a page share one socket: switching sessions is a message, not a new
+  // WebSocket handshake (which Chrome sometimes holds back for seconds). Each viewer subscribes
+  // with its own key `k`, which tags everything sent back for it.
+  app.get(
+    "/pty",
+    {
+      websocket: true,
+      preValidation: async (req, reply) => {
+        if (!ownOrigin(req, true)) await reply.code(403).send("forbidden");
+      },
+    },
+    (socket: WebSocket) => {
+      const send = (m: unknown) => socket.readyState === 1 && socket.send(JSON.stringify(m));
+      const subs = new Map<string, { id: string; ready: boolean }>();
+      const onData = (sid: string, data: string) => {
+        for (const [k, sub] of subs) if (sub.ready && sub.id === sid) send({ t: "o", k, d: data });
+      };
+      const onExit = (info: { id: string; exitCode: number | null }) => {
+        for (const [k, sub] of subs) if (sub.id === info.id) send({ t: "x", k, code: info.exitCode });
+      };
+      pty.on("data", onData);
+      pty.on("exit", onExit);
+      socket.on("close", () => {
+        pty.off("data", onData);
+        pty.off("exit", onExit);
+        subs.clear();
+      });
+      socket.on("message", (raw: Buffer) => {
+        let m: { t?: string; k?: string; id?: string; d?: string; cols?: number; rows?: number };
+        try {
+          m = JSON.parse(raw.toString("utf8"));
+        } catch {
+          return;
+        }
+        const k = typeof m.k === "string" ? m.k : null;
+        if (!k) return;
+        if (m.t === "sub" && typeof m.id === "string") {
+          const sub = { id: ptyKeyFor(m.id) ?? m.id, ready: false };
+          subs.set(k, sub);
+          void pty.attach(sub.id, (snap) => {
+            if (subs.get(k) !== sub) return; // unsubscribed meanwhile
+            if (!snap) {
+              subs.delete(k);
+              return void send({ t: "gone", k });
+            }
+            send({ t: "s", k, d: snap.data, live: snap.info.exitedAt == null });
+            sub.ready = true;
+            if (snap.info.exitedAt != null) send({ t: "x", k, code: snap.info.exitCode });
+          });
+          return;
+        }
+        const sub = subs.get(k);
+        if (!sub) return;
+        if (m.t === "unsub") subs.delete(k);
+        else if (m.t === "i" && typeof m.d === "string") pty.input(sub.id, m.d);
+        else if (m.t === "r" && Number.isInteger(m.cols) && Number.isInteger(m.rows)) pty.resize(sub.id, m.cols!, m.rows!);
+      });
+    },
+  );
+
   // a session put away in the hangar frees its terminal; opening it later resumes the conversation
   const release = (id: string): void => {
     const key = appIds.has(id) ? ptyKeyFor(id) : null;
