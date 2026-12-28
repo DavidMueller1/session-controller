@@ -486,7 +486,7 @@ function onOpen(id: string) {
 // a click on the board's empty space deselects: the dock goes back to its placeholder
 function onBoardClick(e: MouseEvent) {
   if (!termId.value) return;
-  if ((e.target as HTMLElement).closest(".strip, button, a, input, select, textarea, label")) return;
+  if ((e.target as HTMLElement).closest(".strip, button, a, input, select, textarea, label, [role=button], .mia-gutter")) return;
   termId.value = null;
 }
 // the MIA rail folds away (shared with the flight board)
