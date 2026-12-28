@@ -58,6 +58,12 @@ export async function moveHere(id: string, show = true): Promise<string | null> 
   return null;
 }
 
+/** continue an app session in iTerm instead (its terminal here ends first) */
+export async function openInIterm(id: string): Promise<string | null> {
+  const r = await post(`/api/aircraft/${encodeURIComponent(id)}/open-in-iterm`);
+  return r.ok ? null : (r.error ?? "Could not open it in iTerm");
+}
+
 export async function newSession(body: { cwd: string; name: string; account: string; worktree?: { branch: string } }): Promise<string | null> {
   const r = await post("/api/sessions", body);
   if (!r.ok || !r.id) return r.error ?? "Could not start the session";

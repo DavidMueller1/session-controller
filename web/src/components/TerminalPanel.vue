@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import Terminal from "./Terminal.vue";
 import type { Aircraft } from "../types";
 import { STATE, projectName } from "../format";
-import { moveHere, resumeHere, sessionUrl } from "../appTerm";
+import { moveHere, openInIterm, resumeHere, sessionUrl } from "../appTerm";
 
 const props = defineProps<{ id: string; aircraft?: Aircraft | null; page?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
@@ -54,6 +54,14 @@ watch(
 const title = computed(() => props.aircraft?.title || lastTitle.value || "Session");
 const meta = computed(() => (props.aircraft ? STATE[props.aircraft.state] : null));
 
+const moving = ref(false);
+async function toIterm() {
+  moving.value = true;
+  error.value = await openInIterm(props.id);
+  moving.value = false;
+  if (!error.value) emit("close");
+}
+
 async function resume() {
   busy.value = true;
   error.value = await (props.aircraft?.runsElsewhere ? moveHere(props.id, false) : resumeHere(props.id, false));
@@ -74,6 +82,7 @@ async function resume() {
       <span v-if="aircraft?.branch" class="tp-proj mono" :title="aircraft.branch"><i class="ti ti-git-branch"></i> {{ aircraft.branch }}</span>
       <span v-if="meta" class="tp-state" :style="{ color: meta.color }">{{ meta.label }}</span>
       <span class="tp-sp"></span>
+      <button v-if="aircraft?.inApp" class="tp-btn" :disabled="moving || aircraft.state === 'working'" :title="aircraft.state === 'working' ? 'Continue in iTerm (once Claude waits for you)' : 'Continue in iTerm (ends it here)'" aria-label="Continue in iTerm" @click="toIterm"><i :class="moving ? 'ti ti-loader-2 spin' : 'ti ti-terminal-2'"></i></button>
       <a v-if="!page" class="tp-btn" :href="sessionUrl(id)" target="_blank" title="Open in a new tab"><i class="ti ti-external-link"></i></a>
       <a v-else class="tp-btn" href="/" title="Back to the board"><i class="ti ti-layout-board"></i></a>
       <button v-if="!page" class="tp-btn" aria-label="Close terminal" title="Close (the session keeps running)" @click="emit('close')"><i class="ti ti-x"></i></button>
@@ -91,6 +100,7 @@ async function resume() {
       </button>
       <span v-if="error" class="tp-err">{{ error }}</span>
     </div>
+    <div v-else-if="error" class="tp-end"><span class="tp-err">{{ error }}</span></div>
   </section>
 </template>
 
@@ -104,6 +114,8 @@ async function resume() {
 .tp-state { font-size: 11px; white-space: nowrap; }
 .tp-sp { flex: 1; }
 .tp-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; border: none; background: none; color: var(--text-faint); cursor: pointer; text-decoration: none; font-size: 14px; }
+.tp-btn:disabled { opacity: 0.4; cursor: default; }
+.tp-btn .spin { display: inline-block; animation: tp-spin 0.9s linear infinite; }
 .tp-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 .tp-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tp-body > :deep(.term) { flex: 1; min-height: 0; }

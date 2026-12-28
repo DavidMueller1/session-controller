@@ -51,6 +51,7 @@ const miaStates = computed<(Entry & { label: string })[]>(() => [
 // the header instruments, left to right
 const header: (Entry & { icon: string; title: string })[] = [
   { icon: "ti-search", title: "SEARCH", desc: "Type, or press /, to show only strips whose title, branch, folder or account tag matches. Esc clears it." },
+  { icon: "ti-command", title: "JUMP (⌘K)", desc: "Press ⌘K anywhere, even in a terminal, type part of a session's name, folder, branch or note, and Enter opens it." },
   { icon: "ti-gauge", title: "PLAN · WEEK", desc: "How much of your Claude plan's weekly limit is used: green, amber from 80%, red from 90%. Hover for when it resets." },
   { icon: "ti-coins", title: "PLAN · CREDITS", desc: "Extra usage credits spent this month, which cover you once you're past the plan limits." },
   { icon: "ti-ban", title: "NO PLAN", desc: "This login has no Claude plan, so usage is billed per token. Hover the sticker and click HIDE? to remove the section." },

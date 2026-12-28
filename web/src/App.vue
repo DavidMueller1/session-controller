@@ -14,6 +14,7 @@ import ArcGauge from "./components/ArcGauge.vue";
 import Clouds from "./components/Clouds.vue";
 import Helicopter from "./components/Helicopter.vue";
 import TerminalPanel from "./components/TerminalPanel.vue";
+import QuickSwitch from "./components/QuickSwitch.vue";
 import NewSession from "./components/NewSession.vue";
 import { dockEnabled, loadDockSetting, setTermMode, setupOpen, showTerminal, termId } from "./appTerm";
 import { useBoard } from "./useBoard";
@@ -255,6 +256,20 @@ function onSlash(e: KeyboardEvent) {
   searchEl.value?.focus();
 }
 onMounted(() => window.addEventListener("keydown", onSlash));
+// ⌘K (Ctrl+K): jump to any session by name, folder or branch — also from inside a terminal
+const quick = ref(false);
+function onQuick(e: KeyboardEvent) {
+  if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  quick.value = !quick.value;
+}
+function onQuickOpen(id: string) {
+  quick.value = false;
+  onOpen(id);
+}
+onMounted(() => window.addEventListener("keydown", onQuick, true));
+onBeforeUnmount(() => window.removeEventListener("keydown", onQuick, true));
 onBeforeUnmount(() => window.removeEventListener("keydown", onSlash));
 
 // order by when each entered its state, so tool calls / thinking don't reshuffle the
@@ -773,6 +788,7 @@ function dragTerm(e: PointerEvent) {
       </div>
     </div>
     </div>
+    <QuickSwitch v-if="quick" :aircraft="boardAircraft" @open="onQuickOpen" @close="quick = false" />
     <div v-if="dockEnabled" class="term-dock" :style="{ width: termW + 'px' }">
       <div class="term-grip" title="Drag to resize" @pointerdown.prevent="dragTerm"></div>
       <NewSession v-if="setupOpen" :accounts="accountIds" @close="setupOpen = false" />

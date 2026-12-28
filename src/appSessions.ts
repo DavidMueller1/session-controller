@@ -9,7 +9,7 @@ import { readAccountHooks } from "./hooksHealth.js";
 import { CONFIG } from "./config.js";
 import { createWorktree, knownFolders, pickFolder } from "./folders.js";
 import type { Engine } from "./engine.js";
-import { detectSessionHost, endTerminalSession, launchEnv } from "./open.js";
+import { detectSessionHost, endTerminalSession, launchEnv, reopenTerminalSession } from "./open.js";
 import { PtyClient } from "./ptyClient.js";
 import type { Store } from "./store.js";
 import type { DiscoveredSession } from "./types.js";
@@ -335,6 +335,39 @@ export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; s
     } catch (err) {
       return reply.code(500).send({ ok: false, error: String((err as Error).message ?? err) });
     }
+  });
+
+  // The way out: continue an app session in iTerm (when the dock misbehaves, or you'd rather).
+  // Its terminal here ends first, so the conversation never runs twice; only while it waits.
+  app.post<{ Params: { id: string } }>("/api/aircraft/:id/open-in-iterm", async (req, reply) => {
+    if (!ownOrigin(req, false)) return reply.code(403).send({ ok: false, error: "forbidden" });
+    const id = req.params.id;
+    if (!UUID.test(id) || !appIds.has(id)) return reply.code(404).send({ ok: false, error: "not a Session Controller session" });
+    const a = deps.list().find((x) => x.id === id);
+    if (a?.state === "working") return reply.code(409).send({ ok: false, error: "Claude is still working. Try again once it waits for you." });
+    const key = ptyKeyFor(id);
+    const info = key ? pty.sessions.get(key) : pty.sessions.get(id);
+    const cwd = [info?.cwd, a?.path ? startCwd(a.path) : null, engine.registryEntry(id)?.cwd, a?.project].find((p): p is string => !!p && isDir(p));
+    if (!cwd) return reply.code(400).send({ ok: false, error: "The session's folder is gone" });
+    if (!a?.path || !fs.existsSync(a.path)) return reply.code(400).send({ ok: false, error: "Nothing to continue yet: the session has no conversation." });
+    if (key) {
+      pty.kill(key, "SIGTERM");
+      for (let i = 0; i < 60 && pty.live(key); i++) await new Promise((r) => setTimeout(r, 100));
+      if (pty.live(key)) return reply.code(500).send({ ok: false, error: "Claude didn't stop here." });
+    }
+    const account = a.account ?? info?.meta.account ?? null;
+    const configDir = account && account !== DEFAULT_ACCOUNT ? (accountById(account)?.dir ?? null) : null;
+    appIds.delete(id);
+    saveIds();
+    if (!(await reopenTerminalSession("iterm", cwd, id, configDir))) {
+      appIds.add(id);
+      saveIds();
+      deps.push();
+      return reply.code(500).send({ ok: false, error: "Couldn't open iTerm. Continue it here instead." });
+    }
+    store.setHost(id, "iterm", null);
+    deps.push();
+    return { ok: true, id };
   });
 
   // Move a session that runs in another terminal (iTerm, …) here: end it there, resume it here.

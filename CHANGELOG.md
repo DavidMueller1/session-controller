@@ -3,6 +3,10 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 203 — 2026-12-28
+- ⌘K jumps to any session: type part of its name, folder, branch or note and press Enter to open it. Works from inside a terminal too.
+- New button in the terminal header: continue a Session Controller session in iTerm. Handy if the terminal here ever misbehaves; it ends the session here first, so it never runs twice.
+
 ## Build 202 — 2026-12-28
 - Folding or unfolding the left rail no longer closes the open terminal.
 
