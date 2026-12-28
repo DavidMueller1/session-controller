@@ -36,6 +36,23 @@ TOOL_DONE_EVENTS = ("PostToolUse", "PostToolUseFailure", "PermissionDenied")
 agents_dir = os.path.join(dirp, "agents", str(sid))
 AGENT_STALE_S = 30 * 60
 
+# the main transcript is <project>/<sid>.jsonl, its subagents write <project>/<sid>/subagents/agent-<id>.jsonl
+tp = p.get("transcript_path") or ""
+subagents_dir = os.path.join(os.path.dirname(tp), str(sid), "subagents") if tp and not subagent else None
+
+def interrupted(name):
+    # an interrupt (Esc, or the turn cancelled) ends a subagent without a SubagentStop
+    if not subagents_dir:
+        return False
+    try:
+        with open(os.path.join(subagents_dir, "agent-%s.jsonl" % name), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 8192))
+            lines = [l for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
+        return bool(lines) and "[Request interrupted by user" in lines[-1]
+    except Exception:
+        return False
+
 def running_agents():
     try:
         names = os.listdir(agents_dir)
@@ -45,7 +62,7 @@ def running_agents():
     for name in names:
         f = os.path.join(agents_dir, name)
         try:
-            if now - os.path.getmtime(f) < AGENT_STALE_S:
+            if now - os.path.getmtime(f) < AGENT_STALE_S and not interrupted(name):
                 n += 1
             else:
                 os.remove(f)

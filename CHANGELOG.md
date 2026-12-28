@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 200 — 2026-12-28
+- A session whose subagent you interrupted no longer stays In-flight with "1 subagent running" after its turn ends: it waits for you in Holding.
+
 ## Build 199 — 2026-12-25
 - /clear (or /resume of another conversation) in a session running in Session Controller no longer leaves a second strip behind: the conversation it replaced lands. /branch still keeps the original as its own strip.
 
