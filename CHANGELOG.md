@@ -3,6 +3,12 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 205 — 2026-12-29
+- Dev servers started anywhere (a terminal, Claude's Bash tool) can now be stopped from the strip's dev menu, one by one or all at once.
+- Landing a strip whose dev server nobody else uses asks whether to shut it down too.
+- Dev servers still running for landed strips show in a quiet line under the Landed lane, with "Stop all".
+- Dev servers are now found in project folders that aren't git repos too.
+
 ## Build 204 — 2026-12-28
 - A new Help (?): the board in miniature shows which lane a strip goes to and why, a labelled strip explains what's on it, and actions, keys and the header are icons with a few words each.
 

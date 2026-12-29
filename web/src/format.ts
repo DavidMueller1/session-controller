@@ -150,3 +150,48 @@ export function hostMeta(host: string | null | undefined): { icon: string | null
   const names: Record<string, string> = { terminal: "Terminal", warp: "Warp", ghostty: "Ghostty", kitty: "kitty", wezterm: "WezTerm", alacritty: "Alacritty" };
   return { icon: "ti-terminal", svg: null, label: names[host] ?? host };
 }
+
+/** a dev server process still running for a landed strip ("engines on") */
+export interface Engine {
+  pid: number;
+  ports: number[];
+  label: string;
+  /** a strip whose folder it runs in — the one to ask to stop it */
+  owner: string;
+  title: string;
+}
+
+function enginesOf(a: Aircraft): Engine[] {
+  const by = new Map<number, Engine>();
+  for (const c of a.devServer?.candidates ?? []) {
+    const e = by.get(c.pid) ?? by.set(c.pid, { pid: c.pid, ports: [], label: c.label || c.proc, owner: a.id, title: a.title || "" }).get(c.pid)!;
+    e.ports.push(c.port);
+  }
+  return [...by.values()];
+}
+
+/** servers a strip would leave running: the ones no other strip still on the board uses */
+export function enginesLeftBy(id: string, all: Aircraft[]): Engine[] {
+  const a = all.find((x) => x.id === id);
+  if (!a) return [];
+  const used = new Set(all.filter((x) => x.id !== id && !x.landed).flatMap((x) => (x.devServer?.candidates ?? []).map((c) => c.pid)));
+  return enginesOf(a).filter((e) => !used.has(e.pid));
+}
+
+/** servers that only landed strips still have running, one entry per process */
+export function orphanEngines(all: Aircraft[]): Engine[] {
+  const used = new Set(all.filter((x) => !x.landed).flatMap((x) => (x.devServer?.candidates ?? []).map((c) => c.pid)));
+  const out = new Map<number, Engine>();
+  for (const a of all) if (a.landed) for (const e of enginesOf(a)) if (!used.has(e.pid) && !out.has(e.pid)) out.set(e.pid, e);
+  return [...out.values()];
+}
+
+/** stop a dev server through a strip it runs for (the backend only stops servers it found there) */
+export async function stopEngine(e: { owner: string; pid: number }): Promise<boolean> {
+  try {
+    const r = await fetch(`/api/aircraft/${encodeURIComponent(e.owner)}/dev/kill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pid: e.pid }) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}

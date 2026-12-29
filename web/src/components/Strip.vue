@@ -194,10 +194,33 @@ const installFailed = computed(() => {
 });
 const installing = computed(() => !!devInstall.value?.running);
 // show the dev-actions dropdown for any repo strip (install is always available there)
-const hasDev = computed(() => !!(devInstall.value || devManaged.value || devCommand.value || devExit.value));
+// servers running in this folder that the strip didn't start (a terminal, Claude's Bash tool), one per process
+const foreign = computed(() => {
+  if (devManaged.value) return [];
+  const by = new Map<number, { pid: number; ports: number[]; label: string }>();
+  for (const c of candidates.value) {
+    const e = by.get(c.pid) ?? by.set(c.pid, { pid: c.pid, ports: [], label: c.label || c.proc }).get(c.pid)!;
+    e.ports.push(c.port);
+  }
+  return [...by.values()];
+});
+const hasDev = computed(() => !!(devInstall.value || devManaged.value || devCommand.value || devExit.value || foreign.value.length));
 const devBusy = ref(false);
 // which log the panel shows (null = closed) — the dev server, or the install output
 const logs = ref<null | "server" | "install">(null);
+async function stopForeign(pid: number) {
+  devBusy.value = true;
+  try {
+    await fetch(`/api/aircraft/${props.aircraft.id}/dev/kill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pid }) });
+  } catch {
+    /* the board reflects the result via the WS update */
+  } finally {
+    devBusy.value = false;
+  }
+}
+async function stopAllForeign() {
+  for (const f of foreign.value) await stopForeign(f.pid);
+}
 async function devAction(verb: "start" | "stop" | "install") {
   if (verb === "install") logs.value = "install"; // open the panel to watch install output
   devBusy.value = true;
@@ -537,7 +560,15 @@ function commitNote() {
         <i class="ti ti-player-stop" style="color: var(--red)"></i>
         <span class="rl">Stop dev server</span>
       </button>
-      <button v-else-if="devCommand" class="dev-row" @click="closeMenus(); devAction('start')">
+      <button v-for="f in foreign" :key="f.pid" class="dev-row" :title="`Started outside Session Controller (pid ${f.pid})`" @click="closeMenus(); stopForeign(f.pid)">
+        <i class="ti ti-player-stop" style="color: var(--red)"></i>
+        <span class="rl">Stop {{ f.ports.map((p) => ":" + p).join(" ") }} <span class="rl-dim">{{ f.label }}</span></span>
+      </button>
+      <button v-if="foreign.length > 1" class="dev-row" @click="closeMenus(); stopAllForeign()">
+        <i class="ti ti-power" style="color: var(--red)"></i>
+        <span class="rl">Stop all ({{ foreign.length }})</span>
+      </button>
+      <button v-if="!devManaged && !foreign.length && devCommand" class="dev-row" @click="closeMenus(); devAction('start')">
         <i class="ti ti-player-play" style="color: var(--green)"></i>
         <span class="rl">{{ devExit ? "Restart dev server" : "Start dev server" }}</span>
       </button>
@@ -639,6 +670,7 @@ a.strip { color: inherit; text-decoration: none; }
 .dev-row:hover { background: var(--chip); }
 .dev-row .rdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dev-row .rp { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 12px; color: var(--text-hi); }
+.dev-row .rl-dim { color: var(--text-faint); margin-left: 4px; }
 .dev-row .rl { font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
 .dev-row .rbest { font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--green); border: 0.5px solid color-mix(in srgb, var(--green) 45%, transparent); border-radius: 5px; padding: 1px 4px; flex: none; }
 .hangar-menu { width: 300px; max-width: calc(100vw - 16px); }

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { DevPort, DevServerInfo, DiscoveredSession } from "./types.js";
@@ -44,6 +45,8 @@ interface Listener {
   /** owning process's command line (for framework labelling) */
   cmd: string;
 }
+
+const PROJECT_MARKERS = ["package.json", "deno.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", "composer.json", "Gemfile", "wrangler.toml"];
 
 /** well-known ports that are infrastructure, not the app you'd open in a browser */
 const KNOWN: Record<number, { role: DevPort["role"]; label: string }> = {
@@ -120,7 +123,11 @@ export class DevServerScanner {
     // root must NOT be cached as "not a repo", or that folder never recovers)
     const projects = [...new Set(aircraft.map((a) => a.project).filter((p): p is string => !!p))];
     const roots = new Map<string, string | null>();
-    await Promise.all(projects.map(async (p) => roots.set(p, await this.rootOf(p))));
+    // a folder that isn't a git repo is its own root when it is a project (has a manifest): not
+    // a folder of projects like ~/development, nor your home, which would claim every server
+    const home = os.homedir();
+    const plainRoot = (p: string) => (!isInside(home, p) && PROJECT_MARKERS.some((f) => existsSync(path.join(p, f))) ? p : null);
+    await Promise.all(projects.map(async (p) => roots.set(p, (await this.rootOf(p)) ?? plainRoot(p))));
 
     for (const a of aircraft) {
       if (!a.project) continue;
@@ -177,8 +184,9 @@ export class DevServerScanner {
     const [cwds, cmds] = await Promise.all([this.cwdsOf(pids), cmdsOf(pids)]);
     const listeners: Listener[] = [];
     for (const [p, socks] of byPid) {
-      // Claude Code itself listens on a local port in the session's folder: not a dev server
-      if (isClaude(cmds.get(p) ?? "")) continue;
+      // Claude Code itself listens on a local port in the session's folder: not a dev server;
+      // nor is Session Controller's own backend (when it runs from a checkout)
+      if (isClaude(cmds.get(p) ?? "") || p === process.pid) continue;
       // one process can list the same port on several fds (IPv4 + IPv6) — dedupe by port
       const seen = new Set<number>();
       for (const s of socks) {
@@ -350,4 +358,62 @@ function parseAddr(raw: string): { addr: string; port: number } | null {
 function isInside(child: string, root: string): boolean {
   if (child === root) return true;
   return child.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+
+/** processes no dev-server stop may take down with it: Claude, shells you type in, terminals */
+const PROTECTED = /(^|\/)(claude|-?(zsh|bash|fish)\s+-l|login|iTerm2?|iTermServer[^/]*|Terminal|tmux|screen)(\s|$)/;
+
+/**
+ * Stop a dev server that something else started (a terminal, Claude's Bash tool). Dev servers
+ * run as a little tree (pnpm → node → esbuild) in one process group, so the whole group goes,
+ * unless it holds something that must survive (Claude, your shell): then only the listener.
+ */
+export async function stopServerProcess(pid: number): Promise<{ ok: boolean; stopped: number; error?: string }> {
+  let table: { pid: number; pgid: number; cmd: string }[];
+  try {
+    const { stdout } = await exec("ps", ["-A", "-o", "pid=,pgid=,command="], { timeout: 4_000, maxBuffer: 8 << 20 });
+    table = stdout.split("\n").flatMap((l) => {
+      const m = l.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+      return m ? [{ pid: Number(m[1]), pgid: Number(m[2]), cmd: m[3] }] : [];
+    });
+  } catch {
+    return { ok: false, stopped: 0, error: "couldn't list processes" };
+  }
+  const me = table.find((p) => p.pid === pid);
+  if (!me) return { ok: true, stopped: 0 }; // already gone
+  if (pid === process.pid) return { ok: false, stopped: 0, error: "That's Session Controller itself." };
+  if (PROTECTED.test(me.cmd) || isClaude(me.cmd)) return { ok: false, stopped: 0, error: "That port belongs to Claude or a shell, not a dev server." };
+  const ownGroup = table.find((p) => p.pid === process.pid)?.pgid;
+  const group = table.filter((p) => p.pgid === me.pgid);
+  const groupSafe = me.pgid > 1 && me.pgid !== ownGroup && group.every((p) => !PROTECTED.test(p.cmd) && !isClaude(p.cmd) && p.pid !== process.pid);
+  const targets = groupSafe ? group.map((p) => p.pid) : [pid];
+  const signal = (sig: NodeJS.Signals) => {
+    if (groupSafe) {
+      try {
+        process.kill(-me.pgid, sig);
+      } catch {
+        /* group gone */
+      }
+    } else {
+      try {
+        process.kill(pid, sig);
+      } catch {
+        /* gone */
+      }
+    }
+  };
+  const alive = () =>
+    targets.filter((p) => {
+      try {
+        process.kill(p, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  signal("SIGTERM");
+  for (let i = 0; i < 30 && alive().length; i++) await new Promise((r) => setTimeout(r, 100));
+  if (alive().length) signal("SIGKILL");
+  await new Promise((r) => setTimeout(r, 200));
+  return { ok: alive().length === 0, stopped: targets.length };
 }

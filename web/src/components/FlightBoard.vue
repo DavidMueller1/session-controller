@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, reactive, ref } from "vue";
 import Strip from "./Strip.vue";
-import { CLAUDE_MARK, laneOf } from "../format";
+import { CLAUDE_MARK, type Engine, laneOf } from "../format";
 import type { Aircraft, Lane, LanePartition } from "../types";
 
 // Flight-layer (desktop only). One absolutely-positioned "sky" with REAL empty corridors
@@ -19,7 +19,7 @@ import type { Aircraft, Lane, LanePartition } from "../types";
 // The taxiing token shows the Claude spark (each strip is a Claude session), tinted by the
 // destination lane via currentColor.
 
-const props = defineProps<{ lanes: LanePartition; now: number; debug?: boolean; narrow?: boolean }>();
+const props = defineProps<{ lanes: LanePartition; now: number; debug?: boolean; narrow?: boolean; engines?: Engine[] }>();
 const emit = defineEmits<{
   setNote: [id: string, note: string];
   removeNote: [id: string];
@@ -30,6 +30,7 @@ const emit = defineEmits<{
   dbgStep: [];
   dbgShuffle: [];
   dbgReset: [];
+  stopEngines: [engines: Engine[]];
 }>();
 
 const LANE_COLOR: Record<string, string> = { inflight: "#3fb950", holding: "#e0a92e", parked: "#e0823c", landed: "#4cc38a", mia: "#7d8590", hangar: "#3fa7a3", cold: "#4d5560" };
@@ -103,6 +104,7 @@ const CARD_H = 92; // title + age, two lines of message, facts + actions
 const ROW_H = 96; // (row content = ROW_H - GAP)
 const RAIL_H = 92;
 const RAIL_SEP = 18; // between the hangar list and MIA below it
+const ENGINES_H = 26;
 const PUCK_W = 44; // travel token — fits inside a corridor in either orientation
 const PUCK_H = 34;
 
@@ -120,7 +122,8 @@ const L = computed(() => {
   const bandRight = contentX + contentW - LANE_PAD;
   const corH1y = TOP + (CARD_H + GAP) + LANE_PAD; // In-flight is a single (horizontally scrolling) row
   const midTop = corH1y + COR + LANE_PAD;
-  const landedY = H - CARD_H - 6;
+  // landed strips whose dev servers still run: a line under the Landed lane says so
+  const landedY = H - CARD_H - 6 - (props.engines?.length ? ENGINES_H : 0);
   const corH2y = landedY - LANE_PAD - COR;
   // with the terminal docked beside the board, Holding gives up some width to Parked
   const corV2x = contentX + contentW * (props.narrow ? 0.52 : 0.6) - COR / 2;
@@ -376,6 +379,14 @@ function routeFrom(S: { p: Pt; railName: string }, dLane: Lane, d: Rect): Pt[] {
   if (prev.D === undefined) return [S.p, D.p];
   while (cur) { via.unshift(nodes[cur]); if (cur === "S") break; cur = prev[cur]; }
   return via;
+}
+
+const stopping = ref(false);
+function stopAll(): void {
+  if (!props.engines?.length) return;
+  stopping.value = true;
+  emit("stopEngines", props.engines);
+  setTimeout(() => (stopping.value = false), 4000);
 }
 
 // ---- animation --------------------------------------------------------------------
@@ -1033,6 +1044,20 @@ function onSlotClick(id: string, e: Event): void {
       ><span>{{ z.k }}<span class="lane-count">{{ listFor(z.lane).value.length }}</span></span></button>
     </template>
 
+    <div
+      v-if="engines?.length"
+      class="engines"
+      role="status"
+      :style="{ transform: `translate(${L.cardX}px, ${L.landedY + CARD_H + 6}px)`, width: L.bandRight - L.cardX + 'px' }"
+    >
+      <span class="beacon" aria-hidden="true"></span>
+      <span class="eng-text">{{ engines.length === 1 ? "Dev server still running" : `${engines.length} dev servers still running` }}</span>
+      <span class="eng-list mono">
+        <span v-for="e in engines" :key="e.pid" :title="`${e.label} · ${e.title}`">{{ e.ports.map((p) => ":" + p).join(" ") }}</span>
+      </span>
+      <button class="eng-stop" :disabled="stopping" @click="stopAll"><i class="ti" :class="stopping ? 'ti-loader-2 spin' : 'ti-player-stop'"></i>{{ engines.length > 1 ? "Stop all" : "Stop" }}</button>
+    </div>
+
     <!-- resting strips: each lane is a clipped scroll container; strips inside use local coords -->
     <div
       v-for="lane in LANE_KEYS"
@@ -1136,6 +1161,18 @@ function onSlotClick(id: string, e: Event): void {
 /* the label inside the gutter flows in its column instead of covering the whole height */
 .lane-label.mia-label { position: static; transform: none; width: 100%; padding: 4px 0; }
 .lane-label.mia-label .lane-count { position: static; }
+.engines { position: absolute; top: 0; left: 0; height: 20px; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-dim); z-index: 3; min-width: 0; }
+.beacon { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; animation: beacon 2.4s ease-in-out infinite; }
+@keyframes beacon { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+.eng-text { white-space: nowrap; }
+.eng-list { display: inline-flex; gap: 8px; color: var(--text-faint); overflow: hidden; white-space: nowrap; min-width: 0; }
+.eng-stop { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; color: var(--text-dim); white-space: nowrap; flex: none; }
+.eng-stop:hover { background: rgba(255, 255, 255, 0.06); color: var(--text-hi); }
+.eng-stop:disabled { opacity: 0.6; cursor: default; }
+.eng-stop:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.eng-stop .spin { display: inline-block; animation: eng-spin 0.9s linear infinite; }
+@keyframes eng-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .beacon { animation: none; opacity: 1; } }
 .lane-label { all: unset; position: absolute; top: 0; left: 0; display: flex; align-items: center; justify-content: center; z-index: 3; cursor: pointer; box-sizing: border-box; }
 .lane-label span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: currentColor; white-space: nowrap; opacity: 0.85; transition: opacity 0.15s ease; }
 .lane-label:hover span { opacity: 1; text-decoration: underline; }

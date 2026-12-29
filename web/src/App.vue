@@ -19,7 +19,7 @@ import NewSession from "./components/NewSession.vue";
 import { dockEnabled, loadDockSetting, setTermMode, setupOpen, showTerminal, termId } from "./appTerm";
 import { useBoard } from "./useBoard";
 import { isDemo } from "./demo";
-import { accountTag, laneOf, isFlashing, formatUsd, projectName } from "./format";
+import { accountTag, laneOf, isFlashing, formatUsd, projectName, type Engine, enginesLeftBy, orphanEngines, stopEngine } from "./format";
 import { defaultSkip, fetchLayout, restoreLayout, savedWhen } from "./itermLayout";
 import type { Aircraft, CostSummary, LanePartition, PlanUsage, SettingKey } from "./types";
 
@@ -489,7 +489,21 @@ const vFade = {
 
 function onSet(id: string, note: string) { setNote(id, note); }
 function onRemove(id: string) { removeNote(id); }
-function onLand(id: string) { land(id); }
+// landing a strip whose dev server nobody else uses asks whether to shut that down too
+const leftRunning = ref<{ title: string; engines: Engine[] } | null>(null);
+let leftTimer: ReturnType<typeof setTimeout> | null = null;
+function onLand(id: string) {
+  const engines = enginesLeftBy(id, boardAircraft.value);
+  land(id);
+  if (leftTimer) clearTimeout(leftTimer);
+  leftRunning.value = engines.length ? { title: boardAircraft.value.find((a) => a.id === id)?.title || "Session", engines } : null;
+  if (engines.length) leftTimer = setTimeout(() => (leftRunning.value = null), 15_000);
+}
+async function stopEngines(list: Engine[]) {
+  leftRunning.value = null;
+  for (const e of list) await stopEngine(e);
+}
+const engines = computed(() => orphanEngines(boardAircraft.value));
 function onUnland(id: string) { unland(id); }
 // the popover and the overlay have no room for a terminal: theirs opens in a browser tab
 setTermMode(panel || overlay ? "tab" : "dock");
@@ -732,6 +746,8 @@ function dragTerm(e: PointerEvent) {
       @dbg-step="onDbgStep"
       @dbg-shuffle="onDbgShuffle"
       @dbg-reset="onDbgReset"
+      :engines="engines"
+      @stop-engines="stopEngines"
     />
 
     <div v-if="!flight" class="board">
@@ -788,6 +804,12 @@ function dragTerm(e: PointerEvent) {
       </div>
     </div>
     </div>
+    <div v-if="leftRunning" class="left-running" role="alertdialog" aria-label="Dev server still running">
+      <span class="beacon" aria-hidden="true"></span>
+      <span><b>{{ leftRunning.title }}</b> landed · its dev server <span class="mono">{{ leftRunning.engines.flatMap((e) => e.ports).map((p) => ":" + p).join(" ") }}</span> is still running</span>
+      <button class="lr-stop" @click="stopEngines(leftRunning.engines)"><i class="ti ti-player-stop"></i>Stop it</button>
+      <button class="lr-keep" @click="leftRunning = null">Keep running</button>
+    </div>
     <QuickSwitch v-if="quick" :aircraft="boardAircraft" @open="onQuickOpen" @close="quick = false" />
     <div v-if="dockEnabled" class="term-dock" :style="{ width: termW + 'px' }">
       <div class="term-grip" title="Drag to resize" @pointerdown.prevent="dragTerm"></div>
@@ -825,6 +847,18 @@ function dragTerm(e: PointerEvent) {
 </template>
 
 <style scoped>
+.left-running { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; background: var(--panel); border: 0.5px solid var(--border); border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); font-size: 12.5px; color: var(--text-dim); max-width: calc(100vw - 32px); animation: strip-in 0.2s ease; }
+.left-running b { color: var(--text-hi); font-weight: 600; }
+.left-running .beacon { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: lr-beacon 2.4s ease-in-out infinite; }
+@keyframes lr-beacon { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+.lr-stop, .lr-keep { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 7px; white-space: nowrap; }
+.lr-stop { background: rgba(255, 255, 255, 0.07); color: var(--text-hi); }
+.lr-stop:hover { background: rgba(255, 255, 255, 0.12); }
+.lr-keep { color: var(--text-faint); }
+.lr-keep:hover { color: var(--text-dim); }
+.lr-stop:focus-visible, .lr-keep:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .left-running .beacon { animation: none; opacity: 1; } }
+
 /* header and banners span the window; the board alone keeps its max width */
 .wrap { height: 100dvh; padding: 14px 16px 16px; display: flex; flex-direction: column; overflow: hidden; }
 .work { flex: 1; min-height: 0; width: 100%; max-width: 1600px; margin: 0 auto; display: flex; gap: 12px; }

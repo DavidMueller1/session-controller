@@ -4,10 +4,10 @@ import staticPlugin from "@fastify/static";
 import websocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { ACCOUNTS, DEFAULT_ACCOUNT, accountById } from "./accounts.js";
-import { setupAppSessions } from "./appSessions.js";
+import { setupAppSessions, ownOrigin } from "./appSessions.js";
 import { CONFIG } from "./config.js";
 import { DevRunner } from "./devRunner.js";
-import { DevServerScanner } from "./devServers.js";
+import { DevServerScanner, stopServerProcess } from "./devServers.js";
 import { Engine } from "./engine.js";
 import { parseEnv, readEnvFile } from "./envfile.js";
 import { type HookSettings, assembleHealth, readHookSettings } from "./hooksHealth.js";
@@ -872,6 +872,20 @@ async function main(): Promise<void> {
     void refreshDevServers();
     pushUpdate();
     return { ok: res.ok };
+  });
+
+  // stop a dev server this strip didn't start (a terminal, Claude's Bash tool): only one that
+  // the scan found in this strip's folder, so the endpoint can't kill arbitrary processes
+  app.post<{ Params: { id: string }; Body: { pid?: number } }>("/api/aircraft/:id/dev/kill", async (req, reply) => {
+    if (!ownOrigin(req, false)) return reply.code(403).send({ ok: false, error: "forbidden" });
+    const pid = Number(req.body?.pid);
+    const ds = devByAircraft.get(req.params.id);
+    if (!ds || !Number.isInteger(pid) || !ds.candidates.some((c) => c.pid === pid)) return reply.code(404).send({ ok: false, error: "No such dev server on this strip" });
+    const res = await stopServerProcess(pid);
+    await refreshDevServers();
+    pushUpdate();
+    if (!res.ok) return reply.code(500).send(res);
+    return res;
   });
 
   // recent log output (tail) for the panel's initial load. ?kind=install for install logs.
