@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 206 — 2026-12-29
+- A dev server with helper processes (Nuxt with Cloudflare workers, …) counts as one server on its strip instead of one per internal port.
+
 ## Build 205 — 2026-12-29
 - Dev servers started anywhere (a terminal, Claude's Bash tool) can now be stopped from the strip's dev menu, one by one or all at once.
 - Landing a strip whose dev server nobody else uses asks whether to shut it down too.

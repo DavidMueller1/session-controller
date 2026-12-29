@@ -44,6 +44,8 @@ interface Listener {
   cwd: string | null;
   /** owning process's command line (for framework labelling) */
   cmd: string;
+  /** process group: one dev server's whole tree shares it */
+  pgid?: number;
 }
 
 const PROJECT_MARKERS = ["package.json", "deno.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", "composer.json", "Gemfile", "wrangler.toml"];
@@ -136,9 +138,11 @@ export class DevServerScanner {
       const mine = listeners.filter((l) => l.cwd && isInside(l.cwd, root));
       if (mine.length === 0) continue;
 
-      const candidates = mine
-        .map((l) => describe(l, hmrPids.has(l.pid)))
-        .sort((x, y) => y.score - x.score || x.port - y.port);
+      const pgidOf = new Map(mine.map((l) => [l.pid, l.pgid]));
+      const candidates = collapseGroups(
+        mine.map((l) => describe(l, hmrPids.has(l.pid))),
+        (pid) => pgidOf.get(pid),
+      ).sort((x, y) => y.score - x.score || x.port - y.port);
       const best = candidates[0];
       const repo = await this.resolveRepo(a.project);
       out.set(a.id, {
@@ -181,7 +185,7 @@ export class DevServerScanner {
     if (byPid.size === 0) return [];
 
     const pids = [...byPid.keys()];
-    const [cwds, cmds] = await Promise.all([this.cwdsOf(pids), cmdsOf(pids)]);
+    const [cwds, { cmds, groups }] = await Promise.all([this.cwdsOf(pids), cmdsOf(pids)]);
     const listeners: Listener[] = [];
     for (const [p, socks] of byPid) {
       // Claude Code itself listens on a local port in the session's folder: not a dev server;
@@ -192,7 +196,7 @@ export class DevServerScanner {
       for (const s of socks) {
         if (seen.has(s.port)) continue;
         seen.add(s.port);
-        listeners.push({ pid: p, port: s.port, addr: s.addr, cwd: cwds.get(p) ?? null, cmd: cmds.get(p) ?? "" });
+        listeners.push({ pid: p, port: s.port, addr: s.addr, cwd: cwds.get(p) ?? null, cmd: cmds.get(p) ?? "", pgid: groups.get(p) });
       }
     }
     return listeners;
@@ -278,19 +282,41 @@ export function isClaude(cmd: string): boolean {
 }
 
 /** pid → command line, via one batched `ps` call */
-async function cmdsOf(pids: number[]): Promise<Map<number, string>> {
-  const out = new Map<number, string>();
+async function cmdsOf(pids: number[]): Promise<{ cmds: Map<number, string>; groups: Map<number, number> }> {
+  const cmds = new Map<number, string>();
+  const groups = new Map<number, number>();
   let stdout: string;
   try {
-    ({ stdout } = await exec("ps", ["-p", pids.join(","), "-o", "pid=,command="], { timeout: 3_000, maxBuffer: 4 << 20 }));
+    ({ stdout } = await exec("ps", ["-p", pids.join(","), "-o", "pid=,pgid=,command="], { timeout: 3_000, maxBuffer: 4 << 20 }));
   } catch {
-    return out;
+    return { cmds, groups };
   }
   for (const line of stdout.split("\n")) {
-    const m = line.match(/^\s*(\d+)\s+(.*)$/);
-    if (m) out.set(Number(m[1]), m[2]);
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m) continue;
+    cmds.set(Number(m[1]), m[3]);
+    groups.set(Number(m[1]), Number(m[2]));
   }
-  return out;
+  return { cmds, groups };
+}
+
+/** ports the OS hands out on request (helpers, inspectors, HMR sockets), not ones you'd open */
+const EPHEMERAL_FROM = 49152;
+
+/**
+ * One dev server is often a little process tree with many ports (Nuxt → workerd helpers, each on
+ * a random port). Per process group keep the fixed ports; a group with none keeps its best one.
+ */
+function collapseGroups(c: Scored[], groupOf: (pid: number) => number | undefined): Scored[] {
+  const byGroup = new Map<string, Scored[]>();
+  for (const x of c) {
+    const k = String(groupOf(x.pid) ?? `p${x.pid}`);
+    (byGroup.get(k) ?? byGroup.set(k, []).get(k)!).push(x);
+  }
+  return [...byGroup.values()].flatMap((g) => {
+    const fixed = g.filter((x) => x.port < EPHEMERAL_FROM);
+    return fixed.length ? fixed : [g.reduce((a, b) => (b.score > a.score ? b : a))];
+  });
 }
 
 /** a candidate port with its computed label + ranking score (score is internal) */
