@@ -111,7 +111,7 @@ export function createDemo() {
 
   return {
     list: () => [...byId.values()],
-    setNote: (id: string, note: string) => patch(id, { note }),
+    setNote: (id: string, note: string) => patch(id, { note: note || null }),
     removeNote: (id: string) => patch(id, { note: null }),
     land: (id: string) => patch(id, { landed: true }),
     unland: (id: string) => patch(id, { landed: false }),

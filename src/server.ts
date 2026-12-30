@@ -16,7 +16,10 @@ import { detectSessionHost, openAircraft, reopenTerminalSession } from "./open.j
 import { startStatusPolling } from "./status.js";
 import { scanCosts } from "./costScan.js";
 import { Store } from "./store.js";
-import type { ActivityState, AnthropicStatus, CostSummary, DevServerInfo, DiscoveredSession, HooksHealth } from "./types.js";
+import type { ActivityState, AnthropicStatus, CostSummary, DevServerInfo, DiscoveredSession, HooksHealth, ParkTag } from "./types.js";
+
+/** park tag colours: picked to read on the dark board, apart from the lane colours */
+const TAG_COLORS = ["#58a6ff", "#bc8cff", "#f778ba", "#39c5cf", "#d29922", "#ff7b72", "#8ddb8c", "#9ba7b4"];
 import { type UpdateStatus, checkForUpdate, getVersion } from "./version.js";
 import { readChangelog } from "./changelog.js";
 import { type PlanUsage, fetchPlanUsage } from "./planUsage.js";
@@ -57,6 +60,8 @@ async function main(): Promise<void> {
   await app.register(websocket);
 
   let notes = store.getNotes();
+  let parkTags = readParkTags();
+  const tagById = (id: string | null | undefined) => (id ? (parkTags.find((t) => t.id === id) ?? null) : null);
   let landed = store.getLanded();
   let hangar = store.getHangar();
   // Noted sessions stay on the board at any age — tell the engine not to skip them.
@@ -175,7 +180,8 @@ async function main(): Promise<void> {
           )
         : null;
       const costUnpriced = chain.some((c) => c.unpriced);
-      return { ...a, note: notes[a.id] ?? carriedNote ?? null, hangar: isLanded ? null : hangar.get(a.id) ?? null, landed: isLanded, landedAt: isLanded ? landedAtOf(a) || null : null, approach, devServer, devCommand, devManaged, devExit, devInstall, costUsd, costTokens, costUnpriced };
+      const n = notes[a.id] ?? carriedNote ?? null;
+      return { ...a, note: n?.note || null, noteTag: tagById(n?.tag), hangar: isLanded ? null : hangar.get(a.id) ?? null, landed: isLanded, landedAt: isLanded ? landedAtOf(a) || null : null, approach, devServer, devCommand, devManaged, devExit, devInstall, costUsd, costTokens, costUnpriced };
     });
 
   // Persistence: a tracked session with no live file right now is still shown from the
@@ -209,12 +215,12 @@ async function main(): Promise<void> {
     const list = decorate(baseList()).map(appSessions.decorate);
     const kept = new Set(
       list
-        .filter((a) => a.landed && !a.note)
+        .filter((a) => a.landed && !a.note && !a.noteTag)
         .sort((x, y) => landedAtOf(y) - landedAtOf(x))
         .slice(0, landedKeep)
         .map((a) => a.id),
     );
-    return list.filter((a) => !a.landed || !!a.note || kept.has(a.id));
+    return list.filter((a) => !a.landed || !!a.note || !!a.noteTag || kept.has(a.id));
   };
 
   const clients = new Set<WebSocket>();
@@ -659,7 +665,7 @@ async function main(): Promise<void> {
 
   app.get("/api/badge", async () => {
     const holding = fullList().filter(
-      (a) => (a.state === "needs-input" || a.state === "error") && !a.landed && !a.approach && !a.note,
+      (a) => (a.state === "needs-input" || a.state === "error") && !a.landed && !a.approach && !a.note && !a.noteTag,
     ).length;
     // read-and-clear so the app triggers each exactly once
     const wantsUpdate = updateRequested;
@@ -681,14 +687,65 @@ async function main(): Promise<void> {
   });
 
   // notes (user data) — add turns a "needs you" strip into "parked"
-  app.put<{ Params: { id: string }; Body: { note?: string } }>("/api/aircraft/:id/note", async (req, reply) => {
+  app.put<{ Params: { id: string }; Body: { note?: string; tag?: string | null } }>("/api/aircraft/:id/note", async (req, reply) => {
     const note = (req.body?.note ?? "").trim();
-    if (!note) return reply.code(400).send({ error: "note required" });
-    store.setNote(req.params.id, note);
+    const tag = tagById(req.body?.tag)?.id ?? null;
+    if (!note && !tag) return reply.code(400).send({ error: "note or tag required" });
+    store.setNote(req.params.id, note, tag);
     notes = store.getNotes();
     syncKeepIds();
     pushUpdate();
     return { ok: true, id: req.params.id, note };
+  });
+
+  // park tags: the reasons offered under the note field, managed in Settings
+  function readParkTags(): ParkTag[] {
+    try {
+      const raw = store.getSetting("parkTags");
+      if (raw) return JSON.parse(raw) as ParkTag[];
+    } catch {
+      /* fall back to the default */
+    }
+    return [{ id: "review", name: "Review", color: TAG_COLORS[0] }];
+  }
+  const saveParkTags = (list: ParkTag[]) => {
+    const gone = parkTags.filter((t) => !list.some((x) => x.id === t.id));
+    parkTags = list;
+    store.setSetting("parkTags", JSON.stringify(list));
+    for (const t of gone) store.dropNoteTag(t.id);
+    if (gone.length) notes = store.getNotes();
+    syncKeepIds();
+    pushUpdate();
+  };
+  const tagSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tag";
+  const cleanTagName = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 24) : "");
+  app.get("/api/park-tags", async () => ({ tags: parkTags, colors: TAG_COLORS }));
+  app.post<{ Body: { name?: string } }>("/api/park-tags", async (req, reply) => {
+    const name = cleanTagName(req.body?.name);
+    if (!name) return reply.code(400).send({ error: "name required" });
+    const same = parkTags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (same) return { tag: same, tags: parkTags };
+    let id = tagSlug(name);
+    while (parkTags.some((t) => t.id === id)) id += "-";
+    const color = TAG_COLORS.find((c) => !parkTags.some((t) => t.color === c)) ?? TAG_COLORS[parkTags.length % TAG_COLORS.length];
+    const tag = { id, name, color };
+    saveParkTags([...parkTags, tag]);
+    return { tag, tags: parkTags };
+  });
+  app.put<{ Body: { tags?: { id?: string; name?: string; color?: string }[] } }>("/api/park-tags", async (req, reply) => {
+    if (!Array.isArray(req.body?.tags)) return reply.code(400).send({ error: "tags required" });
+    const out: ParkTag[] = [];
+    for (const t of req.body.tags.slice(0, 40)) {
+      const name = cleanTagName(t?.name);
+      if (!name || out.some((x) => x.name.toLowerCase() === name.toLowerCase())) continue;
+      const known = typeof t?.id === "string" && parkTags.some((x) => x.id === t.id) && !out.some((x) => x.id === t.id);
+      let id = known ? (t.id as string) : tagSlug(name);
+      if (!known) while (out.some((x) => x.id === id) || parkTags.some((x) => x.id === id)) id += "-";
+      const color = TAG_COLORS.includes(t?.color ?? "") ? t!.color! : TAG_COLORS[out.length % TAG_COLORS.length];
+      out.push({ id, name, color });
+    }
+    saveParkTags(out);
+    return { tags: parkTags, colors: TAG_COLORS };
   });
 
   app.delete<{ Params: { id: string } }>("/api/aircraft/:id/note", async (req) => {

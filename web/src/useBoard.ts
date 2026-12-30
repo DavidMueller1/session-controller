@@ -205,12 +205,12 @@ export function useBoard(opts: { notify?: boolean } = {}) {
     setInterval(() => (now.value = Date.now()), 5000);
   }
 
-  async function setNote(id: string, note: string) {
+  async function setNote(id: string, note: string, tag: string | null = null) {
     if (demo) return (demo.setNote(id, note), demoRefresh());
     await fetch(`/api/aircraft/${encodeURIComponent(id)}/note`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ note }),
+      body: JSON.stringify({ note, tag }),
     });
   }
 

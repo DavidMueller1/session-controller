@@ -21,7 +21,7 @@ import type { Aircraft, Lane, LanePartition } from "../types";
 
 const props = defineProps<{ lanes: LanePartition; now: number; debug?: boolean; narrow?: boolean; engines?: Engine[] }>();
 const emit = defineEmits<{
-  setNote: [id: string, note: string];
+  setNote: [id: string, note: string, tag?: string | null];
   removeNote: [id: string];
   land: [id: string];
   unland: [id: string];
@@ -240,7 +240,7 @@ const userMoved = new Set<string>();
 const noteUserMove = (id: string) => { userMoved.add(id); setTimeout(() => userMoved.delete(id), 2500); };
 const onLand = (id: string) => { noteUserMove(id); emit("land", id); };
 const onUnland = (id: string) => { noteUserMove(id); emit("unland", id); };
-const onSetNote = (id: string, n: string) => { noteUserMove(id); emit("setNote", id, n); };
+const onSetNote = (id: string, n: string, t?: string | null) => { noteUserMove(id); emit("setNote", id, n, t); };
 const onRemoveNote = (id: string) => { noteUserMove(id); emit("removeNote", id); };
 
 // ---- overview grid: clicking a lane's NAME opens a condensed grid of everything in it ----

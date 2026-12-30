@@ -77,12 +77,12 @@ export function laneOf(a: Aircraft): Lane {
 /** a "needs you" aircraft you've triaged (added a note) is "parked" — set aside in its own
  *  lane, steady rather than flashing for attention */
 export function isParked(a: Aircraft): boolean {
-  return (a.state === "needs-input" || a.state === "error") && !!a.note && !a.landed && !a.hangar;
+  return (a.state === "needs-input" || a.state === "error") && !!(a.note || a.noteTag) && !a.landed && !a.hangar;
 }
 
 export function isFlashing(a: Aircraft): boolean {
   // a strip put away in the hangar waits quietly: no flashing, no notification
-  return (a.state === "needs-input" || a.state === "error") && !a.note && !a.hangar;
+  return (a.state === "needs-input" || a.state === "error") && !a.note && !a.noteTag && !a.hangar;
 }
 
 export function formatAge(ms: number | null): string {

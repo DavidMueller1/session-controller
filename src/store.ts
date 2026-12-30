@@ -170,6 +170,8 @@ export class Store {
     // host of the session's terminal/IDE, remembered while it was alive (see src/open.ts)
     this.addColumn("sessions", "host_kind", "TEXT");
     this.addColumn("sessions", "host_bin", "TEXT");
+    // a park tag (QA, Review, …) next to the note text; a tag alone is a note too
+    this.addColumn("notes", "tag", "TEXT");
   }
 
   /** drop a cost table still carrying the old id-keyed primary key (see migrate) */
@@ -329,19 +331,25 @@ export class Store {
     this.sessionsCache = null;
   }
 
-  /** all notes as { aircraftId: note } — notes outlive sessions (kept, not pruned) */
-  getNotes(): Record<string, string> {
-    const rows = this.db.prepare(`SELECT id, note FROM notes`).all() as { id: string; note: string }[];
-    return Object.fromEntries(rows.map((r) => [r.id, r.note]));
+  /** all notes as { aircraftId: {note, tag} } — notes outlive sessions (kept, not pruned) */
+  getNotes(): Record<string, { note: string; tag: string | null }> {
+    const rows = this.db.prepare(`SELECT id, note, tag FROM notes`).all() as { id: string; note: string; tag: string | null }[];
+    return Object.fromEntries(rows.map((r) => [r.id, { note: r.note, tag: r.tag ?? null }]));
   }
 
-  setNote(id: string, note: string): void {
+  setNote(id: string, note: string, tag: string | null = null): void {
     this.db
       .prepare(
-        `INSERT INTO notes (id, note, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`,
+        `INSERT INTO notes (id, note, tag, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET note = excluded.note, tag = excluded.tag, updated_at = excluded.updated_at`,
       )
-      .run(id, note, Date.now());
+      .run(id, note, tag, Date.now());
+  }
+
+  /** a deleted park tag leaves its notes' text; a note that was only the tag goes */
+  dropNoteTag(tag: string): void {
+    this.db.prepare(`DELETE FROM notes WHERE tag = ? AND note = ''`).run(tag);
+    this.db.prepare(`UPDATE notes SET tag = NULL WHERE tag = ?`).run(tag);
   }
 
   deleteNote(id: string): void {
@@ -420,10 +428,10 @@ export class Store {
     const tx = this.db.transaction((): boolean => {
       let changed = false;
 
-      const fromNote = this.db.prepare(`SELECT note FROM notes WHERE id = ?`).get(fromId) as { note: string } | undefined;
+      const fromNote = this.db.prepare(`SELECT note, tag FROM notes WHERE id = ?`).get(fromId) as { note: string; tag: string | null } | undefined;
       if (fromNote) {
         const hasTo = this.db.prepare(`SELECT 1 FROM notes WHERE id = ?`).get(toId);
-        if (!hasTo) this.db.prepare(`INSERT INTO notes (id, note, updated_at) VALUES (?, ?, ?)`).run(toId, fromNote.note, Date.now());
+        if (!hasTo) this.db.prepare(`INSERT INTO notes (id, note, tag, updated_at) VALUES (?, ?, ?, ?)`).run(toId, fromNote.note, fromNote.tag, Date.now());
         this.db.prepare(`DELETE FROM notes WHERE id = ?`).run(fromId);
         changed = true;
       }

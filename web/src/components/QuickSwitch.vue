@@ -26,7 +26,7 @@ const list = ref<HTMLElement | null>(null);
 const items = computed(() => {
   const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
   return props.aircraft
-    .map((a) => ({ a, hay: [a.title, projectName(a.project), a.branch, accountTag(a.account), a.note].filter(Boolean).join(" ").toLowerCase() }))
+    .map((a) => ({ a, hay: [a.title, projectName(a.project), a.branch, accountTag(a.account), a.note, a.noteTag?.name].filter(Boolean).join(" ").toLowerCase() }))
     .filter((x) => words.every((w) => x.hay.includes(w)))
     .sort((x, y) => lane(x.a).rank - lane(y.a).rank || (y.a.lastActivityAt ?? 0) - (x.a.lastActivityAt ?? 0))
     .slice(0, 50)

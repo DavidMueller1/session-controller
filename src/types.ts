@@ -230,6 +230,8 @@ export interface DiscoveredSession {
    * into a steady "Parked" strip in the UI.
    */
   note?: string | null;
+  /** a park tag (QA, Review, …) on the note — a tag alone parks the strip too */
+  noteTag?: ParkTag | null;
   /**
    * User marked this feature landed (done). NOT derived — a human decision (§5 of
    * CONCEPT.md). Overrides the activity lane so the aircraft sits in the Landed row.
@@ -293,4 +295,11 @@ export interface DiscoveredSession {
   host?: string | null;
   /** its process runs right now in a terminal other than ours */
   runsElsewhere?: boolean;
+}
+
+/** a reason a strip is parked, managed in Settings */
+export interface ParkTag {
+  id: string;
+  name: string;
+  color: string;
 }

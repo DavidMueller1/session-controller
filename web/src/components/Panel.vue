@@ -9,7 +9,7 @@ import type { Aircraft } from "../types";
 // priority (who needs you first). All actions bubble up unchanged.
 const props = defineProps<{ aircraft: Aircraft[]; now: number; connected: boolean }>();
 const emit = defineEmits<{
-  setNote: [id: string, note: string];
+  setNote: [id: string, note: string, tag?: string | null];
   removeNote: [id: string];
   land: [id: string];
   unland: [id: string];
@@ -121,7 +121,7 @@ onMounted(() => {
             :key="a.id"
             :aircraft="a"
             :now="now"
-            @set-note="(id, n) => emit('setNote', id, n)"
+            @set-note="(id, n, t) => emit('setNote', id, n, t)"
             @remove-note="(id) => emit('removeNote', id)"
             @land="(id) => emit('land', id)"
             @unland="(id) => emit('unland', id)"

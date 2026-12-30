@@ -488,7 +488,7 @@ const vFade = {
   unmounted(el: HTMLElement) { fadeCleanups.get(el)?.(); fadeCleanups.delete(el); },
 };
 
-function onSet(id: string, note: string) { setNote(id, note); }
+function onSet(id: string, note: string, tag?: string | null) { setNote(id, note, tag ?? null); }
 function onRemove(id: string) { removeNote(id); }
 // landing a strip whose dev server nobody else uses asks whether to shut that down too
 const leftRunning = ref<{ title: string; engines: Engine[] } | null>(null);

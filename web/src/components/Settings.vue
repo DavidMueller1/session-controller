@@ -3,7 +3,8 @@ import { dockEnabled, showTerminal } from "../appTerm";
 import { computed, onMounted, ref } from "vue";
 import { accountTag, devUrl } from "../format";
 import { fetchLayout, savedWhen } from "../itermLayout";
-import type { SettingKey } from "../types";
+import type { ParkTag, SettingKey } from "../types";
+import { loadParkTags, parkTags, saveParkTags, tagColors } from "../parkTags";
 
 interface Cfg {
   urlTemplate: string;
@@ -191,6 +192,43 @@ function quitApp() {
 }
 onMounted(loadAppState);
 onMounted(loadSettings);
+
+// park tags: edited as a copy, saved on every change (rename on Enter / blur)
+const tagDraft = ref<ParkTag[]>([]);
+const tagPalette = ref<string | null>(null);
+const newTagName = ref("");
+onMounted(async () => {
+  await loadParkTags();
+  tagDraft.value = parkTags.value.map((t) => ({ ...t }));
+});
+async function commitTags() {
+  await saveParkTags(tagDraft.value.filter((t) => t.name.trim()));
+  tagDraft.value = parkTags.value.map((t) => ({ ...t }));
+}
+function moveTag(i: number, d: number) {
+  const j = i + d;
+  if (j < 0 || j >= tagDraft.value.length) return;
+  const l = tagDraft.value;
+  [l[i], l[j]] = [l[j], l[i]];
+  void commitTags();
+}
+function removeTag(i: number) {
+  tagDraft.value.splice(i, 1);
+  void commitTags();
+}
+function colorTag(t: ParkTag, c: string) {
+  t.color = c;
+  tagPalette.value = null;
+  void commitTags();
+}
+async function addTag() {
+  const name = newTagName.value.trim();
+  if (!name) return;
+  const used = new Set(tagDraft.value.map((t) => t.color));
+  tagDraft.value.push({ id: "", name, color: tagColors.value.find((c) => !used.has(c)) ?? tagColors.value[0] ?? "#58a6ff" });
+  newTagName.value = "";
+  await commitTags();
+}
 // opened from a Help link: bring that row into view and pulse it once
 const panelEl = ref<HTMLElement | null>(null);
 onMounted(() => {
@@ -290,6 +328,29 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
             <button v-for="[mode, label] in AUTO_LAND" :key="mode" :class="{ on: autoLand === mode }" @click="setAutoLand(mode)">{{ label }}</button>
           </div>
         </div>
+        <div class="s-pref s-accounts" data-setting="parkTags">
+          <span class="s-plabel">
+            Park tags
+            <span class="s-sub">Reasons offered under the note field (QA, Review, …). Type #name in a note to use or add one.</span>
+          </span>
+        </div>
+        <div v-for="(t, i) in tagDraft" :key="t.id || i" class="s-tag-row">
+          <button class="s-swatch" :style="{ background: t.color }" :aria-label="`Colour of ${t.name}`" :aria-expanded="tagPalette === t.id" @click="tagPalette = tagPalette === t.id ? null : t.id"></button>
+          <input v-model="t.name" class="s-tag-name" maxlength="24" :aria-label="`Name of tag ${i + 1}`" @keydown.enter="($event.target as HTMLInputElement).blur()" @change="commitTags" />
+          <span class="s-tag-prev ptag-prev" :style="{ '--t': t.color }">{{ t.name || "…" }}</span>
+          <span class="s-tag-acts">
+            <button class="s-icon" :disabled="i === 0" aria-label="Move up" @click="moveTag(i, -1)"><i class="ti ti-chevron-up"></i></button>
+            <button class="s-icon" :disabled="i === tagDraft.length - 1" aria-label="Move down" @click="moveTag(i, 1)"><i class="ti ti-chevron-down"></i></button>
+            <button class="s-icon" :aria-label="`Delete ${t.name}`" title="Delete (notes keep their text)" @click="removeTag(i)"><i class="ti ti-trash"></i></button>
+          </span>
+          <div v-if="tagPalette === t.id" class="s-palette">
+            <button v-for="c in tagColors" :key="c" class="s-swatch" :class="{ on: c === t.color }" :style="{ background: c }" :aria-label="`Use colour ${c}`" @click="colorTag(t, c)"></button>
+          </div>
+        </div>
+        <form class="s-acct-add" @submit.prevent="addTag">
+          <input v-model="newTagName" spellcheck="false" autocomplete="off" placeholder="new tag, e.g. QA" maxlength="24" aria-label="New tag name" />
+          <button type="submit" class="s-toggle" :disabled="!newTagName.trim()"><i class="ti ti-tag"></i> Add tag</button>
+        </form>
         <div class="s-pref" data-setting="reopenBranch">
           <span class="s-plabel">Reopen the original session after /branch</span>
           <button class="s-toggle" :class="{ on: reopenBranch }" @click="toggleReopenBranch">
@@ -500,6 +561,18 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
 .s-acct-add input:focus { outline: none; border-color: var(--blue); }
 .s-acct-err { font-size: 11.5px; color: var(--red); }
 .s-plabel { font-size: 12.5px; color: var(--text); }
+.s-tag-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 1px 0 1px 2px; }
+.s-tag-name { width: 130px; padding: 4px 7px; border-radius: 6px; border: 0.5px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; }
+.s-tag-name:focus { outline: none; border-color: var(--blue); }
+.ptag-prev { font-size: 10px; line-height: 15px; padding: 0 5px; border-radius: 5px; color: var(--t); background: color-mix(in srgb, var(--t) 16%, transparent); font-weight: 600; }
+.s-tag-acts { margin-left: auto; display: inline-flex; gap: 2px; }
+.s-icon { all: unset; cursor: pointer; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-faint); }
+.s-icon:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); color: var(--text-dim); }
+.s-icon:disabled { opacity: 0.3; cursor: default; }
+.s-swatch { all: unset; cursor: pointer; width: 16px; height: 16px; border-radius: 5px; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.s-swatch.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px currentColor; color: var(--text-hi); }
+.s-swatch:focus-visible, .s-icon:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.s-palette { flex-basis: 100%; display: flex; gap: 7px; padding: 4px 0 4px 26px; }
 .s-sub { display: block; margin-top: 2px; font-size: 11px; color: var(--text-faint); }
 .s-link-btn { all: unset; cursor: pointer; color: var(--blue); }
 .s-link-btn:hover { text-decoration: underline; }

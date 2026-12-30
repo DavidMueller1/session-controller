@@ -70,6 +70,8 @@ export interface Aircraft {
   doing?: string | null;
   linkedCliSessionId: string | null;
   note?: string | null;
+  /** a park tag (QA, Review, …) on the note — a tag alone parks the strip too */
+  noteTag?: ParkTag | null;
   landed?: boolean;
   /** when you landed it (epoch ms): the Landed lane shows the newest first */
   landedAt?: number | null;
@@ -123,7 +125,7 @@ export interface CostSummary {
 }
 
 /** a Settings row other views can link to (Help) — Settings scrolls to and highlights it */
-export type SettingKey = "dormant" | "landedKeep" | "autoLand" | "reopenBranch" | "itermLayout" | "embeddedSessions" | "accounts" | "sections";
+export type SettingKey = "dormant" | "landedKeep" | "autoLand" | "reopenBranch" | "itermLayout" | "embeddedSessions" | "accounts" | "sections" | "parkTags";
 
 export type Lane = "inflight" | "mia" | "hangar" | "holding" | "parked" | "cold" | "landed";
 
@@ -197,3 +199,10 @@ export type WsMessage =
       updateAvailable: boolean;
       latest: { build: number | null; sha: string; pretty: string } | null;
     };
+
+/** a reason a strip is parked, managed in Settings */
+export interface ParkTag {
+  id: string;
+  name: string;
+  color: string;
+}

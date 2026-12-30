@@ -4,11 +4,12 @@ import type { Aircraft } from "../types";
 import { STATE, LANDED_COLOR, PARKED_COLOR, HANGAR_COLOR, hangarUntil, hangarPresets, hostMeta, accountTag, isParked, isFlashing, isMia, formatAge, devUrl } from "../format";
 import DevLogs from "./DevLogs.vue";
 import StripDetail from "./StripDetail.vue";
+import { createParkTag, loadParkTags, parkTags } from "../parkTags";
 import { sessionUrl, termId } from "../appTerm";
 
 const props = defineProps<{ aircraft: Aircraft; now: number }>();
 const emit = defineEmits<{
-  setNote: [id: string, note: string];
+  setNote: [id: string, note: string, tag?: string | null];
   removeNote: [id: string];
   land: [id: string];
   unland: [id: string];
@@ -374,16 +375,74 @@ const editing = ref(false);
 const draft = ref("");
 const inputEl = ref<HTMLInputElement | null>(null);
 
+// park tags: a chip row under the note field (one tag per strip); typing #qa picks or makes one
+const tagSel = ref<string | null>(null);
+const pickerEl = ref<HTMLElement | null>(null);
+const pickerPos = ref({ x: 0, y: 0, w: 220 });
+const newTag = ref<string | null>(null);
+const newTagEl = ref<HTMLInputElement | null>(null);
 async function openNote() {
   editing.value = true;
   draft.value = props.aircraft.note ?? "";
+  tagSel.value = props.aircraft.noteTag?.id ?? null;
+  newTag.value = null;
+  void loadParkTags();
+  await nextTick();
+  inputEl.value?.focus();
+  const r = inputEl.value?.getBoundingClientRect();
+  if (r) pickerPos.value = { x: r.left, y: r.bottom + 4, w: Math.max(220, r.width) };
+}
+// focus moving into the chip row (the new-tag field) isn't leaving the note
+function onNoteBlur(e: FocusEvent) {
+  if (e.relatedTarget instanceof Node && pickerEl.value?.contains(e.relatedTarget)) return;
+  void commitNote();
+}
+// a strip is parked with either a tag or a note, never both
+async function commitNote() {
+  if (!editing.value) return;
+  const text = draft.value.trim();
+  const tag = tagSel.value;
+  editing.value = false;
+  newTag.value = null;
+  if (tag) return emit("setNote", props.aircraft.id, "", tag);
+  // "#qa" on its own picks (or makes) that tag instead of a note
+  const hash = text.match(/^#([\p{L}\p{N}][\p{L}\p{N}_-]*)$/u);
+  if (hash) {
+    const t = parkTags.value.find((x) => x.name.toLowerCase() === hash[1].toLowerCase()) ?? (await createParkTag(hash[1]));
+    if (t) return emit("setNote", props.aircraft.id, "", t.id);
+  }
+  if (text) emit("setNote", props.aircraft.id, text, null);
+}
+// a tag is the whole decision: clicking one parks the strip right away, with whatever you typed
+function pickTag(id: string) {
+  tagSel.value = id;
+  void commitNote();
+}
+async function startNewTag() {
+  newTag.value = "";
+  await nextTick();
+  newTagEl.value?.focus();
+}
+// closing the new-tag field removes it, which blurs it: that's not leaving the note
+let closingNewTag = false;
+function closeNewTag() {
+  closingNewTag = true;
+  newTag.value = null;
+  inputEl.value?.focus();
+  void nextTick(() => (closingNewTag = false));
+}
+async function addNewTag() {
+  const name = (newTag.value ?? "").trim();
+  closeNewTag();
+  const t = name ? await createParkTag(name) : null;
+  if (t) return pickTag(t.id);
   await nextTick();
   inputEl.value?.focus();
 }
-function commitNote() {
-  const v = draft.value.trim();
-  editing.value = false;
-  if (v) emit("setNote", props.aircraft.id, v);
+function onNewTagBlur(e: FocusEvent) {
+  if (closingNewTag || e.relatedTarget === inputEl.value || (e.relatedTarget instanceof Node && pickerEl.value?.contains(e.relatedTarget))) return;
+  newTag.value = null;
+  void commitNote();
 }
 </script>
 
@@ -416,11 +475,11 @@ function commitNote() {
         placeholder="note… e.g. waiting on Anna"
         @keydown.enter="commitNote"
         @keydown.esc="editing = false"
-        @blur="commitNote"
+        @blur="onNoteBlur"
       />
-      <div v-else-if="aircraft.note" class="msg noted">
-        <div class="note-msg" :title="aircraft.note">
-          <i class="ti ti-pin"></i><span>{{ aircraft.note }}</span>
+      <div v-else-if="aircraft.note || aircraft.noteTag" class="msg noted">
+        <div class="note-msg" :title="[aircraft.noteTag?.name, aircraft.note].filter(Boolean).join(' · ')">
+          <i class="ti ti-pin"></i><span v-if="aircraft.noteTag" class="ptag" :style="{ '--t': aircraft.noteTag.color }">{{ aircraft.noteTag.name }}</span><span>{{ aircraft.note }}</span>
           <button class="icon" aria-label="remove note" title="Remove note" @click="emit('removeNote', aircraft.id)"><i class="ti ti-x"></i></button>
         </div>
         <div v-if="hangarBack" class="hangar-back"><i class="ti ti-clock"></i>{{ hangarBack }}</div>
@@ -451,7 +510,7 @@ function commitNote() {
 
         <!-- actions sit at the right and show on hover; landing stays visible once a merged PR clears it -->
         <span class="acts" :class="{ held: approaching || actMenu || devManaged || installFailed || (devExit && !devManaged) }">
-          <button v-if="!aircraft.note && !editing" class="act" title="Add a note (parks the strip)" @click="openNote"><i class="ti ti-pin"></i></button>
+          <button v-if="!aircraft.note && !aircraft.noteTag && !editing" class="act" title="Add a note (parks the strip)" @click="openNote"><i class="ti ti-pin"></i></button>
           <button
             v-if="hasDev"
             class="act act-trigger"
@@ -545,6 +604,39 @@ function commitNote() {
   </Teleport>
 
   <Teleport to="body">
+    <div
+      v-if="editing"
+      ref="pickerEl"
+      class="tag-pick"
+      role="group"
+      aria-label="Park tag"
+      :style="{ left: pickerPos.x + 'px', top: pickerPos.y + 'px', minWidth: pickerPos.w + 'px' }"
+    >
+      <button
+        v-for="t in parkTags"
+        :key="t.id"
+        type="button"
+        class="ptag pick"
+        :class="{ on: tagSel === t.id }"
+        :style="{ '--t': t.color }"
+        :aria-pressed="tagSel === t.id"
+        @mousedown.prevent
+        @click="pickTag(t.id)"
+      >{{ t.name }}</button>
+      <input
+        v-if="newTag !== null"
+        ref="newTagEl"
+        v-model="newTag"
+        class="new-tag"
+        maxlength="24"
+        placeholder="new tag"
+        aria-label="New tag name"
+        @keydown.enter.prevent="addNewTag"
+        @keydown.esc.prevent="closeNewTag"
+        @blur="onNewTagBlur"
+      />
+      <button v-else type="button" class="add-tag" @mousedown.prevent @click="startNewTag"><i class="ti ti-plus"></i>Tag</button>
+    </div>
     <div v-if="actMenu" ref="actMenuEl" class="dev-menu act-menu" :style="{ left: actMenuPos.x + 'px', top: actMenuPos.y + 'px' }">
       <!-- install deps -->
       <button
@@ -625,6 +717,17 @@ a.strip { color: inherit; text-decoration: none; }
 .note-msg .icon { opacity: 0; }
 .strip:hover .note-msg .icon { opacity: 0.7; }
 .strip:hover .note-msg .icon:hover { opacity: 1; }
+.ptag { display: inline-flex; align-items: center; flex: none; font-size: 10px; line-height: 15px; padding: 0 5px; margin-right: 5px; border-radius: 5px; color: var(--t); background: color-mix(in srgb, var(--t) 16%, transparent); font-weight: 600; letter-spacing: 0.02em; }
+.note-msg > span.ptag { flex: none; }
+.note-msg .ptag + span:empty { display: none; }
+.tag-pick { position: fixed; z-index: 70; display: flex; flex-wrap: wrap; gap: 5px; padding: 6px; max-width: 320px; background: var(--panel); border: 0.5px solid var(--border); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
+.ptag.pick { all: unset; cursor: pointer; display: inline-flex; align-items: center; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 6px; color: var(--t); border: 0.5px solid color-mix(in srgb, var(--t) 45%, transparent); font-weight: 600; }
+.ptag.pick:hover { background: color-mix(in srgb, var(--t) 12%, transparent); }
+.ptag.pick.on { background: var(--t); color: #0c1016; border-color: var(--t); }
+.ptag.pick:focus-visible, .add-tag:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.add-tag { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 20px; padding: 0 7px; border-radius: 6px; color: var(--text-faint); border: 0.5px dashed var(--border); }
+.add-tag:hover { color: var(--text-dim); border-color: var(--text-faint); }
+.new-tag { width: 90px; font-size: 11px; height: 22px; padding: 0 6px; }
 .note-input { font-size: 11px; height: 30px; flex: none; min-width: 0; }
 .facts { flex: none; display: flex; align-items: center; gap: 5px; height: 20px; min-width: 0; }
 /* the facts give way to the actions: they clip, the buttons never do */
