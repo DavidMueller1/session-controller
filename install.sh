@@ -23,6 +23,9 @@ REPO="$SUPPORT/repo"
 DATA="$SUPPORT/data"
 REPO_URL="${TC_REPO_URL:-https://github.com/DavidMueller1/session-controller.git}"
 APP_DST="/Applications/Session Controller.app"
+APP_USER="$HOME/Applications/Session Controller.app"
+# a bundle (or any file in it) that isn't ours: installed with sudo, or by another account
+foreign() { [ -e "$1" ] && [ -n "$(find "$1" ! -user "$(id -un)" -print -quit 2>/dev/null)" ]; }
 
 echo "${bold}✈  Session Controller — installer${rst}"
 info "$SUPPORT"
@@ -103,10 +106,29 @@ APP_SRC="$REPO/menubar/build/Session Controller.app"
 [ -d "$APP_SRC" ] || die "menu-bar build did not produce the app bundle."
 ok "built"
 
-step "Installing to /Applications"
+step "Installing the app"
 osascript -e 'tell application "Session Controller" to quit' >/dev/null 2>&1 || true
-rm -rf "$APP_DST"
-cp -R "$APP_SRC" "$APP_DST"
+# An app in /Applications we don't own can't be replaced (and the updater couldn't either).
+# Take it over with one password prompt; if that's declined, install to ~/Applications instead.
+if foreign "$APP_DST"; then
+  info "The app in /Applications belongs to another user (e.g. it was copied with admin rights)."
+  info "macOS asks for your password once to take it over…"
+  if sudo chown -R "$(id -un)" "$APP_DST" 2>/dev/null && ! foreign "$APP_DST"; then
+    ok "it's yours now"
+  else
+    APP_DST="$APP_USER"
+    info "Not taken over — installing to ~/Applications instead. Remove the old one whenever you like:"
+    info "  sudo rm -rf \"/Applications/Session Controller.app\""
+  fi
+elif [ -d "$APP_USER" ] && [ ! -e "$APP_DST" ]; then
+  APP_DST="$APP_USER" # an earlier fallback install: keep using it
+fi
+mkdir -p "$(dirname "$APP_DST")"
+# copy next to it first, so a failed copy never leaves you without the app
+rm -rf "$APP_DST.new"
+cp -R "$APP_SRC" "$APP_DST.new" || die "Couldn't copy the app to $(dirname "$APP_DST")."
+rm -rf "$APP_DST" || die "Couldn't replace $APP_DST."
+mv "$APP_DST.new" "$APP_DST"
 ok "$APP_DST"
 
 step "Registering as a Login Item (autostart at login)"

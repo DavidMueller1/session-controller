@@ -14,7 +14,14 @@ SUPPORT="${TC_SUPPORT:-$(dirname "$REPO")}"
 BRANCH="${TC_BRANCH:-main}"
 LOG="$SUPPORT/update.log"
 LOCKDIR="$SUPPORT/update.lock"
-APP_DST="${TC_APP_DST:-/Applications/Session Controller.app}"
+# the installer falls back to ~/Applications when /Applications holds an app it can't replace
+SYS_APP="/Applications/Session Controller.app"
+if [ -z "${TC_APP_DST:-}" ] && [ -d "$HOME/Applications/Session Controller.app" ] \
+  && { [ ! -d "$SYS_APP" ] || [ -n "$(find "$SYS_APP" ! -user "$(id -un)" -print -quit 2>/dev/null)" ]; }; then
+  APP_DST="$HOME/Applications/Session Controller.app"
+else
+  APP_DST="${TC_APP_DST:-/Applications/Session Controller.app}"
+fi
 APP_KEPT=0   # set when the rebuilt .app couldn't replace the installed one
 
 mkdir -p "$SUPPORT"
@@ -83,7 +90,7 @@ apply_build() {
       APP_KEPT=1
       return 0
     fi
-    log "install .app to /Applications"
+    log "install .app to $APP_DST"
     # copy next to it first, so a failed copy never leaves the app deleted
     rm -rf "$APP_DST.new"
     if ! cp -R "$REPO/menubar/build/Session Controller.app" "$APP_DST.new" 2>>"$LOG"; then

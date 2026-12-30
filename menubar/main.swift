@@ -410,7 +410,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // port), then open the freshly installed bundle — so two instances never fight over :4317.
     func relaunchApp() {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let helper = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; sleep 0.5; open \"/Applications/Session Controller.app\""
+        // reopen the bundle we run from: /Applications, or ~/Applications after a fallback install
+        let helper = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; sleep 0.5; open \"\(Bundle.main.bundlePath)\""
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", helper]
