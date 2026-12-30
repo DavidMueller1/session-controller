@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { type PtyView, viewPty } from "../ptySocket";
+import { hexMix, theme } from "../theme";
 
 const props = defineProps<{ id: string; autofocus?: boolean }>();
 /** live: the process runs; ended: it exited; gone: no terminal of ours for this session */
@@ -74,7 +75,7 @@ onMounted(() => {
     cursorBlink: true,
     scrollback: 5000,
     allowProposedApi: false,
-    theme: { background: "#0c1016", foreground: "#d7dde5", cursor: "#d7dde5", selectionBackground: "#2c3a4d" },
+    theme: { background: theme.bg, foreground: theme.text, cursor: theme.text, selectionBackground: hexMix(theme.blue, 30, theme.bg) },
   });
   fit = new FitAddon();
   term.loadAddon(fit);
@@ -121,7 +122,7 @@ defineExpose({ focus: () => term?.focus() });
 </template>
 
 <style scoped>
-.term { flex: 1; min-height: 0; min-width: 0; padding: 6px 0 0 8px; background: #0c1016; }
+.term { flex: 1; min-height: 0; min-width: 0; padding: 6px 0 0 8px; background: var(--bg); }
 .term :deep(.xterm) { height: 100%; }
-.term :deep(.xterm-viewport) { background: #0c1016 !important; }
+.term :deep(.xterm-viewport) { background: var(--bg) !important; }
 </style>

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, reactive, ref } from "vue";
 import Strip from "./Strip.vue";
 import { CLAUDE_MARK, type Engine, laneOf } from "../format";
+import { laneColors } from "../theme";
 import type { Aircraft, Lane, LanePartition } from "../types";
 
 // Flight-layer (desktop only). One absolutely-positioned "sky" with REAL empty corridors
@@ -33,7 +34,8 @@ const emit = defineEmits<{
   stopEngines: [engines: Engine[]];
 }>();
 
-const LANE_COLOR: Record<string, string> = { inflight: "#3fb950", holding: "#e0a92e", parked: "#e0823c", landed: "#4cc38a", mia: "#7d8590", hangar: "#3fa7a3", cold: "#4d5560" };
+// your theme's lane colours (reactive): bands, labels and the taxi animation follow them
+const LANE_COLOR: Record<string, string> = laneColors;
 const LANE_KEYS = ["inflight", "holding", "parked", "landed", "mia", "hangar"] as const;
 const RAIL_LANES: Lane[] = ["hangar", "mia"];
 
@@ -261,11 +263,11 @@ const zones = computed(() => {
   const midH = l.corH2y - LANE_PAD - l.midTop;
   return [
     { lane: "hangar" as Lane, k: "Hangar", x: 0, y: TOP, h: l.hangarH, c: LANE_COLOR.hangar },
-    { lane: "mia" as Lane, k: "MIA", x: 0, y: l.miaY, h: l.H - 6 - l.miaY, c: "var(--gray)" },
-    { lane: "inflight" as Lane, k: "In-flight", x: l.laneL, y: TOP, h: l.corH1y - LANE_PAD - TOP, c: "var(--green)" },
+    { lane: "mia" as Lane, k: "MIA", x: 0, y: l.miaY, h: l.H - 6 - l.miaY, c: "var(--lane-mia)" },
+    { lane: "inflight" as Lane, k: "In-flight", x: l.laneL, y: TOP, h: l.corH1y - LANE_PAD - TOP, c: "var(--lane-inflight)" },
     { lane: "holding" as Lane, k: "Holding", x: l.laneL, y: l.midTop, h: midH, c: "var(--amber)" },
     { lane: "parked" as Lane, k: "Parked", x: l.appX + LANE_PAD, y: l.midTop, h: midH, c: "var(--parked)" },
-    { lane: "landed" as Lane, k: "Landed", x: l.laneL, y: l.landedY, h: CARD_H, c: "#4cc38a" },
+    { lane: "landed" as Lane, k: "Landed", x: l.laneL, y: l.landedY, h: CARD_H, c: LANE_COLOR.landed },
   ];
 });
 
@@ -658,7 +660,7 @@ function puckTravel(id: string, el: HTMLElement, sLane: Lane, from: Rect, dLane:
   const plan = planTaxi(sLane, srcRail ? puckAt(srcRail) : from, dLane, dstRail ? puckAt(dstRail) : to);
   const fromColor = LANE_COLOR[sLane];
   if (!emerge && !dive && (plan.S <= 0.5 || plan.T <= 1)) { glide(el, from, to, 0, fromColor); onDone(); return; }
-  const toColor = el.querySelector<HTMLElement>(".strip")?.style.getPropertyValue("--lane-c") || LANE_COLOR[dLane] || "#7d8590";
+  const toColor = el.querySelector<HTMLElement>(".strip")?.style.getPropertyValue("--lane-c") || LANE_COLOR[dLane] || LANE_COLOR.mia;
   el.style.setProperty("--puck", toColor);
   el.classList.add("traveling");
 
@@ -777,7 +779,7 @@ function rerouteTravel(id: string, el: HTMLElement, roll: NonNullable<ReturnType
   if (back) pts = routeAt(brakeAt(tb));
   const plan = planPath(pts, back ? 0 : roll.v);
 
-  const toColor = el.querySelector<HTMLElement>(".strip")?.style.getPropertyValue("--lane-c") || LANE_COLOR[dLane] || "#7d8590";
+  const toColor = el.querySelector<HTMLElement>(".strip")?.style.getPropertyValue("--lane-c") || LANE_COLOR[dLane] || LANE_COLOR.mia;
   el.style.setProperty("--puck", toColor);
   el.classList.add("traveling");
   const tail = dive ? hopMs() : spineMs();
@@ -1149,9 +1151,9 @@ function onSlotClick(id: string, e: Event): void {
 <style scoped>
 .sky { position: relative; flex: 1; min-height: 0; overflow: hidden; margin-top: 8px; }
 .stage { position: absolute; inset: 16px; }
-.corridor { position: absolute; top: 0; left: 0; background: #090c11; pointer-events: none; }
+.corridor { position: absolute; top: 0; left: 0; background: var(--taxiway, #090c11); pointer-events: none; }
 .taxi-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
-.taxi-svg path { fill: none; stroke: #d9a441; stroke-width: 1.5; stroke-linecap: round; opacity: 0.3; }
+.taxi-svg path { fill: none; stroke: var(--taxi-line, #d9a441); stroke-width: 1.5; stroke-linecap: round; opacity: 0.3; }
 /* lane names double as the "open grid" control */
 .mia-gutter { position: absolute; top: 0; left: 0; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; border-radius: 5px; box-sizing: border-box; transition: background-color 0.15s ease; }
 .mia-gutter:hover { background: rgba(255, 255, 255, 0.05); }
@@ -1198,7 +1200,7 @@ function onSlotClick(id: string, e: Event): void {
 .travel-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .travel-layer .slot { overflow: visible; }
 /* the puck is the strip's spine colour swept across it, with the mark on top */
-.cover { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--puck, #7d8590); opacity: 0; pointer-events: none; }
+.cover { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--puck, var(--lane-mia)); opacity: 0; pointer-events: none; }
 .puck { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--bg, #0b0f14); font-size: 15px; opacity: 0; pointer-events: none; }
 .slot.traveling { z-index: 5; overflow: hidden; border-radius: 8px; }
 

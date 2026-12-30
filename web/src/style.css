@@ -22,6 +22,12 @@
   --chip: #1e2530;
   /* a second Claude login (~/.claude-<name>) — a hue no lane or badge uses */
   --acct: #c297ff;
+  /* lane colours (Settings → Colours sets these and the ones above at runtime) */
+  --lane-inflight: #3fb950;
+  --lane-hangar: #3fa7a3;
+  --lane-mia: #7d8590;
+  --lane-landed: #4cc38a;
+  --landed-spine: #2f6f4f;
 }
 
 * { box-sizing: border-box; }

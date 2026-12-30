@@ -105,7 +105,7 @@ async function resume() {
 </template>
 
 <style scoped>
-.tp { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #0c1016; border: 0.5px solid var(--border); border-radius: 10px; overflow: hidden; }
+.tp { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); border: 0.5px solid var(--border); border-radius: 10px; overflow: hidden; }
 .tp.page { border: none; border-radius: 0; height: 100dvh; }
 .tp-h { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--panel); border-bottom: 0.5px solid var(--border); font-size: 12px; }
 .tp-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
@@ -119,7 +119,7 @@ async function resume() {
 .tp-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 .tp-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tp-body > :deep(.term) { flex: 1; min-height: 0; }
-.tp-starting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: #0c1016; color: var(--text-faint); font-size: 13px; }
+.tp-starting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--bg); color: var(--text-faint); font-size: 13px; }
 .tp-starting .spin { display: inline-block; animation: tp-spin 0.9s linear infinite; }
 @keyframes tp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tp-starting .spin { animation: none; } }

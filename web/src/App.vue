@@ -1054,8 +1054,8 @@ header { flex: none; display: flex; align-items: center; justify-content: space-
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 
 .band-h, .lane-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text); }
-.band-h { color: var(--green); margin: 0 0 8px; flex: none; }
-.band-h.landed-h { color: #4cc38a; }
+.band-h { color: var(--lane-inflight); margin: 0 0 8px; flex: none; }
+.band-h.landed-h { color: var(--lane-landed); }
 .band-h .n, .lane-h .n { color: var(--text-faint); font-weight: 400; }
 .lane-h i { font-size: 9px; }
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, nextTick, onBeforeUnmount } from "vue";
 import type { Aircraft } from "../types";
-import { STATE, LANDED_COLOR, PARKED_COLOR, HANGAR_COLOR, hangarUntil, hangarPresets, hostMeta, accountTag, isParked, isFlashing, isMia, formatAge, devUrl } from "../format";
+import { STATE, landedColor, parkedColor, hangarColor, hangarUntil, hangarPresets, hostMeta, accountTag, isParked, isFlashing, isMia, formatAge, devUrl } from "../format";
 import DevLogs from "./DevLogs.vue";
 import StripDetail from "./StripDetail.vue";
 import { createParkTag, loadParkTags, parkTags } from "../parkTags";
+import { theme } from "../theme";
 import { sessionUrl, termId } from "../appTerm";
 
 const props = defineProps<{ aircraft: Aircraft; now: number }>();
@@ -38,7 +39,7 @@ const age = computed(() => {
   const since = props.aircraft.stateSince ?? props.aircraft.lastActivityAt;
   return formatAge(since ? props.now - since : null);
 });
-const spineColor = computed(() => (landed.value ? LANDED_COLOR : hangared.value ? HANGAR_COLOR : parked.value ? PARKED_COLOR : meta.value.color));
+const spineColor = computed(() => (landed.value ? landedColor() : hangared.value ? hangarColor() : parked.value ? parkedColor() : meta.value.color));
 
 // clicking the strip body (anywhere that isn't a control) jumps to the session — the common
 // case; the title opens the detail view
@@ -79,9 +80,9 @@ const prColor = computed(() => {
   if (!p) return "";
   if (p.state === "MERGED") return "#a371f7";
   if (p.state === "CLOSED") return "#f85149";
-  if (p.isDraft) return "#7d8590";
-  if (p.reviewDecision === "APPROVED") return "#3fb950";
-  if (p.reviewDecision === "REVIEW_REQUIRED" || p.reviewDecision === "CHANGES_REQUESTED") return "#e0a92e";
+  if (p.isDraft) return theme.mia;
+  if (p.reviewDecision === "APPROVED") return theme.ok;
+  if (p.reviewDecision === "REVIEW_REQUIRED" || p.reviewDecision === "CHANGES_REQUESTED") return theme.holding;
   return "#58a6ff";
 });
 const prIcon = computed(() => (pr.value?.state === "MERGED" ? "ti-git-merge" : "ti-git-pull-request"));
@@ -704,7 +705,7 @@ a.strip { color: inherit; text-decoration: none; }
 .msg { flex: none; height: 30px; font-size: 11.5px; line-height: 15px; color: var(--text-dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .msg .ti { font-size: 12px; margin-right: 4px; vertical-align: -1px; }
 .msg.ask { color: var(--text); }
-.msg.ask .ti { color: var(--amber, #e0a92e); }
+.msg.ask .ti { color: var(--amber); }
 .msg.live { color: var(--text-faint); font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 10.5px; }
 .msg.live .ti { color: var(--green); }
 .strip.landed .msg, .strip.mia .msg, .strip.hangared .msg { color: var(--text-faint); }
@@ -723,7 +724,7 @@ a.strip { color: inherit; text-decoration: none; }
 .tag-pick { position: fixed; z-index: 70; display: flex; flex-wrap: wrap; gap: 5px; padding: 6px; max-width: 320px; background: var(--panel); border: 0.5px solid var(--border); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
 .ptag.pick { all: unset; cursor: pointer; display: inline-flex; align-items: center; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 6px; color: var(--t); border: 0.5px solid color-mix(in srgb, var(--t) 45%, transparent); font-weight: 600; }
 .ptag.pick:hover { background: color-mix(in srgb, var(--t) 12%, transparent); }
-.ptag.pick.on { background: var(--t); color: #0c1016; border-color: var(--t); }
+.ptag.pick.on { background: var(--t); color: var(--bg); border-color: var(--t); }
 .ptag.pick:focus-visible, .add-tag:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .add-tag { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 20px; padding: 0 7px; border-radius: 6px; color: var(--text-faint); border: 0.5px dashed var(--border); }
 .add-tag:hover { color: var(--text-dim); border-color: var(--text-faint); }
@@ -753,7 +754,7 @@ a.strip { color: inherit; text-decoration: none; }
 .act { display: inline-flex; align-items: center; gap: 3px; height: 20px; min-width: 22px; justify-content: center; padding: 0 4px; border-radius: 5px; border: none; background: transparent; color: var(--text-faint); font-size: 13px; cursor: pointer; }
 .act span { font-size: 11px; }
 .act:hover { color: var(--text-hi); background: var(--chip); }
-.act.land:hover { color: #4cc38a; }
+.act.land:hover { color: var(--lane-landed); }
 .act.cleared { color: var(--blue); background: rgba(88, 166, 255, 0.12); padding: 0 6px; }
 .act.cleared:hover { color: var(--blue); background: rgba(88, 166, 255, 0.22); }
 .act:disabled { opacity: 0.5; cursor: default; }
@@ -784,7 +785,7 @@ a.strip { color: inherit; text-decoration: none; }
 .hp-nav { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-dim); font-size: 13px; }
 .hp-nav:hover { background: var(--chip); color: var(--text); }
 .hp-nav:disabled { opacity: 0.3; cursor: default; background: none; }
-.hp-nav:focus-visible { outline: 1px solid var(--hangar, #3fa7a3); }
+.hp-nav:focus-visible { outline: 1px solid var(--lane-hangar); }
 .hp-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .hp-days button, .hp-times button { border: 0.5px solid transparent; background: transparent; color: var(--text-dim); border-radius: 6px; cursor: pointer; font: inherit; }
 .hp-days button { display: flex; flex-direction: column; align-items: center; padding: 3px 0 4px; line-height: 1.15; }
@@ -792,18 +793,18 @@ a.strip { color: inherit; text-decoration: none; }
 .hp-days b { font-size: 12.5px; font-weight: 500; }
 .hp-days button.wknd b { color: var(--text-faint); }
 .hp-days button:hover, .hp-times button:hover { background: var(--chip); color: var(--text); }
-.hp-days button.on, .hp-times button.on { background: color-mix(in srgb, var(--hangar, #3fa7a3) 22%, transparent); border-color: color-mix(in srgb, var(--hangar, #3fa7a3) 60%, transparent); color: var(--text-hi); }
+.hp-days button.on, .hp-times button.on { background: color-mix(in srgb, var(--lane-hangar) 22%, transparent); border-color: color-mix(in srgb, var(--lane-hangar) 60%, transparent); color: var(--text-hi); }
 .hp-days button.on span { color: var(--text-dim); }
 .hp-times { display: flex; gap: 3px; align-items: center; }
 .hp-times button { font-size: 11px; padding: 3px 5px; font-variant-numeric: tabular-nums; }
 .hp-hm { margin-left: auto; display: inline-flex; align-items: center; font-size: 11px; color: var(--text-faint); background: var(--bg); border: 0.5px solid var(--border); border-radius: 6px; padding: 0 3px; }
-.hp-hm:focus-within { border-color: var(--hangar, #3fa7a3); }
+.hp-hm:focus-within { border-color: var(--lane-hangar); }
 .hp-hm input { width: 19px; font: inherit; text-align: center; color: var(--text); background: transparent; border: none; padding: 3px 0; }
-.hp-hm input:focus { outline: none; background: color-mix(in srgb, var(--hangar, #3fa7a3) 22%, transparent); border-radius: 3px; }
+.hp-hm input:focus { outline: none; background: color-mix(in srgb, var(--lane-hangar) 22%, transparent); border-radius: 3px; }
 .hp-go { display: flex; align-items: center; gap: 8px; padding: 2px 2px 0; }
 .hp-go span { flex: 1; min-width: 0; font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hp-go span.bad { color: var(--text-faint); }
-.hp-go button { flex: none; font-size: 11px; color: var(--bg); background: var(--hangar, #3fa7a3); border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-weight: 500; }
+.hp-go button { flex: none; font-size: 11px; color: var(--bg); background: var(--lane-hangar); border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-weight: 500; }
 .hp-go button:disabled { opacity: 0.35; cursor: default; }
 .dev-row .rx { font-size: 12px; color: var(--text-faint); flex: none; opacity: 0; }
 .dev-row:hover .rx { opacity: 1; }

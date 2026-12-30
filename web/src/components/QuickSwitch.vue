@@ -2,18 +2,19 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { Aircraft } from "../types";
 import { accountTag, laneOf, projectName } from "../format";
+import { laneColors, theme } from "../theme";
 
 const props = defineProps<{ aircraft: Aircraft[] }>();
 const emit = defineEmits<{ open: [id: string]; close: [] }>();
 
 const LANES: Record<string, { label: string; color: string; rank: number }> = {
-  holding: { label: "Holding", color: "#e0a92e", rank: 0 },
-  inflight: { label: "In-flight", color: "#3fb950", rank: 1 },
-  parked: { label: "Parked", color: "#e0823c", rank: 2 },
-  approach: { label: "Approach", color: "#58a6ff", rank: 3 },
-  hangar: { label: "Hangar", color: "#3fa7a3", rank: 4 },
-  mia: { label: "MIA", color: "#7d8590", rank: 5 },
-  landed: { label: "Landed", color: "#4cc38a", rank: 6 },
+  holding: { label: "Holding", get color() { return laneColors.holding; }, rank: 0 },
+  inflight: { label: "In-flight", get color() { return laneColors.inflight; }, rank: 1 },
+  parked: { label: "Parked", get color() { return laneColors.parked; }, rank: 2 },
+  approach: { label: "Approach", get color() { return theme.blue; }, rank: 3 },
+  hangar: { label: "Hangar", get color() { return laneColors.hangar; }, rank: 4 },
+  mia: { label: "MIA", get color() { return laneColors.mia; }, rank: 5 },
+  landed: { label: "Landed", get color() { return laneColors.landed; }, rank: 6 },
 };
 const lane = (a: Aircraft) => LANES[laneOf(a)] ?? LANES.mia;
 

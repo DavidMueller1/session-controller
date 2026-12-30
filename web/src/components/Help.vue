@@ -72,12 +72,12 @@ const header = [
           <!-- the board in miniature: where strips go, and what sends them there -->
           <div class="mb" aria-label="The board's lanes">
             <div class="mb-rail">
-              <div class="mb-lane" style="--c: #3fa7a3">
+              <div class="mb-lane" style="--c: var(--lane-hangar)">
                 <span class="mb-v">HANGAR</span>
                 <div class="mb-cap"><i class="ti ti-building-warehouse"></i>put away for later</div>
                 <div class="ms dim"></div>
               </div>
-              <div class="mb-lane" style="--c: #7d8590">
+              <div class="mb-lane" style="--c: var(--lane-mia)">
                 <span class="mb-v">MIA</span>
                 <div class="mb-cap">gone quiet</div>
                 <div class="ms dim"></div>
@@ -85,24 +85,24 @@ const header = [
               </div>
             </div>
             <div class="mb-main">
-              <div class="mb-lane wide" style="--c: #3fb950">
+              <div class="mb-lane wide" style="--c: var(--lane-inflight)">
                 <span class="mb-name">IN-FLIGHT</span>
                 <div class="mb-cap">Claude works</div>
                 <div class="mb-row"><div class="ms"><i class="ti ti-loader-2 spin"></i></div><div class="ms"></div></div>
               </div>
               <div class="mb-mid">
-                <div class="mb-lane" style="--c: #e0a92e">
+                <div class="mb-lane" style="--c: var(--amber)">
                   <span class="mb-name">HOLDING</span>
                   <div class="mb-cap">waits for you · flashes</div>
                   <div class="ms flash"><i class="ti ti-help-circle"></i></div>
                 </div>
-                <div class="mb-lane" style="--c: #e0823c">
+                <div class="mb-lane" style="--c: var(--parked)">
                   <span class="mb-name">PARKED</span>
                   <div class="mb-cap"><i class="ti ti-pin"></i>waits, with your note</div>
                   <div class="ms parked"></div>
                 </div>
               </div>
-              <div class="mb-lane wide" style="--c: #4cc38a">
+              <div class="mb-lane wide" style="--c: var(--lane-landed)">
                 <span class="mb-name">LANDED</span>
                 <div class="mb-cap"><i class="ti ti-plane-arrival"></i>done</div>
                 <div class="mb-row"><div class="ms dim"></div><div class="ms dim"></div><div class="ms dim"></div></div>

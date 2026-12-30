@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { dockEnabled, showTerminal } from "../appTerm";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { accountTag, devUrl } from "../format";
 import { fetchLayout, savedWhen } from "../itermLayout";
 import type { ParkTag, SettingKey } from "../types";
 import { loadParkTags, parkTags, saveParkTags, tagColors } from "../parkTags";
+import { THEME_DEFAULTS, THEME_GROUPS, resetTheme, setThemeColor, theme, themeOverrides } from "../theme";
 
 interface Cfg {
   urlTemplate: string;
@@ -229,6 +230,29 @@ async function addTag() {
   newTagName.value = "";
   await commitTags();
 }
+// one section at a time; the last one you looked at opens again
+type Tab = "general" | "sessions" | "tags" | "colours" | "accounts" | "dev" | "app";
+const TAB_OF: Partial<Record<SettingKey, Tab>> = {
+  dormant: "general",
+  landedKeep: "general",
+  autoLand: "general",
+  reopenBranch: "sessions",
+  embeddedSessions: "sessions",
+  itermLayout: "sessions",
+  parkTags: "tags",
+  colours: "colours",
+  accounts: "accounts",
+  sections: "accounts",
+};
+const sectionOf = (id: string) => props.sections.find((x) => x.id === id) ?? null;
+// what a repo sets differently from the global defaults, at a glance
+function overrides(r: RepoRow): string {
+  const set = [r.command.trim() && "start", r.install.trim() && "install", r.urlTemplate.trim() && "URL", r.env.trim() && "env"].filter(Boolean);
+  return set.length ? `own ${set.join(", ")}` : "uses the defaults";
+}
+const tab = ref<Tab>((props.focus && TAB_OF[props.focus]) || ((localStorage.getItem("fc-settings-tab") as Tab | null) ?? "general"));
+watch(tab, (t) => localStorage.setItem("fc-settings-tab", t));
+
 // opened from a Help link: bring that row into view and pulse it once
 const panelEl = ref<HTMLElement | null>(null);
 onMounted(() => {
@@ -296,7 +320,17 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
       </div>
 
       <div class="s-body">
-      <div class="s-prefs">
+        <nav class="s-nav" role="tablist" aria-label="Settings sections">
+          <button role="tab" :aria-selected="tab === 'general'" :class="{ on: tab === 'general' }" @click="tab = 'general'"><i class="ti ti-adjustments"></i>General</button>
+          <button role="tab" :aria-selected="tab === 'sessions'" :class="{ on: tab === 'sessions' }" @click="tab = 'sessions'"><i class="ti ti-terminal-2"></i>Sessions</button>
+          <button role="tab" :aria-selected="tab === 'tags'" :class="{ on: tab === 'tags' }" @click="tab = 'tags'"><i class="ti ti-tag"></i>Park tags</button>
+          <button role="tab" :aria-selected="tab === 'colours'" :class="{ on: tab === 'colours' }" @click="tab = 'colours'"><i class="ti ti-palette"></i>Colours</button>
+          <button role="tab" :aria-selected="tab === 'accounts'" :class="{ on: tab === 'accounts' }" @click="tab = 'accounts'"><i class="ti ti-users"></i>Accounts</button>
+          <button role="tab" :aria-selected="tab === 'dev'" :class="{ on: tab === 'dev' }" @click="tab = 'dev'"><i class="ti ti-server-2"></i>Dev servers</button>
+          <button role="tab" :aria-selected="tab === 'app'" :class="{ on: tab === 'app' }" @click="tab = 'app'"><i class="ti ti-app-window"></i>App</button>
+        </nav>
+        <div class="s-main">
+      <div v-show="tab === 'general'" class="s-prefs" role="tabpanel">
         <div class="s-pref">
           <span class="s-plabel">Board view</span>
           <div class="s-seg">
@@ -328,6 +362,43 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
             <button v-for="[mode, label] in AUTO_LAND" :key="mode" :class="{ on: autoLand === mode }" @click="setAutoLand(mode)">{{ label }}</button>
           </div>
         </div>
+        <div class="s-pref">
+          <span class="s-plabel">Overlay rail</span>
+          <button class="s-toggle" :class="{ on: overlayShown }" @click="toggleOverlay">
+            <i class="ti" :class="overlayShown ? 'ti-layout-sidebar-right' : 'ti-layout-sidebar-right-collapse'"></i> {{ overlayShown ? "On" : "Off" }}
+          </button>
+        </div>
+      </div>
+      <div v-show="tab === 'sessions'" class="s-prefs" role="tabpanel">
+        <div class="s-pref" data-setting="reopenBranch">
+          <span class="s-plabel">Reopen the original session after /branch</span>
+          <button class="s-toggle" :class="{ on: reopenBranch }" @click="toggleReopenBranch">
+            <i class="ti ti-git-fork"></i> {{ reopenBranch ? "On" : "Off" }}
+          </button>
+        </div>
+        <div class="s-pref" data-setting="embeddedSessions">
+          <span class="s-plabel">
+            Run sessions in Session Controller
+            <span class="s-sub">Keeps the right side for their terminal</span>
+          </span>
+          <button class="s-toggle" :class="{ on: dockEnabled }" @click="toggleEmbedded">
+            <i class="ti ti-layout-sidebar-right"></i> {{ dockEnabled ? "On" : "Off" }}
+          </button>
+        </div>
+        <div class="s-pref" data-setting="itermLayout">
+          <span class="s-plabel">
+            Remember the iTerm layout
+            <span class="s-sub">
+              <template v-if="layoutSavedAt">saved {{ savedWhen(layoutSavedAt) }} · </template>
+              <button class="s-link-btn" @click="emit('openLayout')">Restore…</button>
+            </span>
+          </span>
+          <button class="s-toggle" :class="{ on: rememberLayout }" @click="toggleRememberLayout">
+            <i class="ti ti-app-window"></i> {{ rememberLayout ? "On" : "Off" }}
+          </button>
+        </div>
+      </div>
+      <div v-show="tab === 'tags'" class="s-prefs" role="tabpanel">
         <div class="s-pref s-accounts" data-setting="parkTags">
           <span class="s-plabel">
             Park tags
@@ -351,21 +422,33 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
           <input v-model="newTagName" spellcheck="false" autocomplete="off" placeholder="new tag, e.g. QA" maxlength="24" aria-label="New tag name" />
           <button type="submit" class="s-toggle" :disabled="!newTagName.trim()"><i class="ti ti-tag"></i> Add tag</button>
         </form>
-        <div class="s-pref" data-setting="reopenBranch">
-          <span class="s-plabel">Reopen the original session after /branch</span>
-          <button class="s-toggle" :class="{ on: reopenBranch }" @click="toggleReopenBranch">
-            <i class="ti ti-git-fork"></i> {{ reopenBranch ? "On" : "Off" }}
-          </button>
-        </div>
-        <div class="s-pref" data-setting="embeddedSessions">
+      </div>
+      <div v-show="tab === 'colours'" class="s-prefs" role="tabpanel">
+        <div class="s-pref s-accounts" data-setting="colours">
           <span class="s-plabel">
-            Run sessions in Session Controller
-            <span class="s-sub">Keeps the right side for their terminal</span>
+            Colours
+            <span class="s-sub">Changes show right away, in every window.</span>
           </span>
-          <button class="s-toggle" :class="{ on: dockEnabled }" @click="toggleEmbedded">
-            <i class="ti ti-layout-sidebar-right"></i> {{ dockEnabled ? "On" : "Off" }}
-          </button>
+          <button v-if="Object.keys(themeOverrides).length" class="s-toggle" @click="resetTheme"><i class="ti ti-restore"></i> Reset all</button>
         </div>
+        <div class="s-colours">
+          <div v-for="g in THEME_GROUPS" :key="g.title" class="s-cgroup">
+            <span class="s-cgtitle">{{ g.title }}</span>
+            <label v-for="c in g.keys" :key="c.k" class="s-crow">
+              <input type="color" :value="theme[c.k]" :aria-label="`${g.title}: ${c.label}`" @input="setThemeColor(c.k, ($event.target as HTMLInputElement).value)" />
+              <span class="s-clabel">{{ c.label }}</span>
+              <button
+                v-if="themeOverrides[c.k]"
+                class="s-icon"
+                :aria-label="`Reset ${c.label}`"
+                :title="`Back to ${THEME_DEFAULTS[c.k]}`"
+                @click.prevent="setThemeColor(c.k, null)"
+              ><i class="ti ti-restore"></i></button>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div v-show="tab === 'accounts'" class="s-prefs" role="tabpanel">
         <div class="s-pref s-accounts" data-setting="accounts">
           <span class="s-plabel">
             Claude accounts
@@ -379,6 +462,10 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
             <span v-else class="s-acct-org">not logged in</span>
           </span>
           <span v-if="!a.hooks" class="s-acct-warn" title="Session Controller's hooks are missing in this account; logging in wires them">hooks missing</span>
+          <span v-if="sectionOf(a.id)" class="s-acct-shows" data-setting="sections">
+            <button class="s-mini" :class="{ on: sectionOf(a.id)!.plan }" :aria-pressed="sectionOf(a.id)!.plan" title="Show its plan usage in the header" @click="emit('toggleSection', 'plan', a.id)">Plan</button>
+            <button class="s-mini" :class="{ on: sectionOf(a.id)!.api }" :aria-pressed="sectionOf(a.id)!.api" title="Show its API costs in the header" @click="emit('toggleSection', 'api', a.id)">API</button>
+          </span>
           <button class="s-link-btn" :disabled="accountBusy" @click="loginAccount(a.id)">{{ a.email ? "Switch login…" : "Log in…" }}</button>
         </div>
         <form class="s-acct-add" @submit.prevent="addAccount">
@@ -386,68 +473,8 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
           <button type="submit" class="s-toggle" :disabled="accountBusy || !newAccount.trim()"><i class="ti ti-user-plus"></i> Add account</button>
         </form>
         <div v-if="accountError" class="s-acct-err">{{ accountError }}</div>
-        <div class="s-pref" data-setting="itermLayout">
-          <span class="s-plabel">
-            Remember the iTerm layout
-            <span class="s-sub">
-              <template v-if="layoutSavedAt">saved {{ savedWhen(layoutSavedAt) }} · </template>
-              <button class="s-link-btn" @click="emit('openLayout')">Restore…</button>
-            </span>
-          </span>
-          <button class="s-toggle" :class="{ on: rememberLayout }" @click="toggleRememberLayout">
-            <i class="ti ti-app-window"></i> {{ rememberLayout ? "On" : "Off" }}
-          </button>
-        </div>
-        <template v-for="sec in sections" :key="sec.id">
-          <div class="s-pref" data-setting="sections">
-            <span class="s-plabel">Show plan usage<span v-if="sec.tag" class="acct-chip s-acct"><i class="ti ti-user"></i>{{ sec.tag.toLowerCase() }}</span></span>
-            <button class="s-toggle" :class="{ on: sec.plan }" @click="emit('toggleSection', 'plan', sec.id)">
-              <i class="ti" :class="sec.plan ? 'ti-eye' : 'ti-eye-off'"></i> {{ sec.plan ? "On" : "Off" }}
-            </button>
-          </div>
-          <div class="s-pref" data-setting="sections">
-            <span class="s-plabel">Show API costs<span v-if="sec.tag" class="acct-chip s-acct"><i class="ti ti-user"></i>{{ sec.tag.toLowerCase() }}</span></span>
-            <button class="s-toggle" :class="{ on: sec.api }" @click="emit('toggleSection', 'api', sec.id)">
-              <i class="ti" :class="sec.api ? 'ti-eye' : 'ti-eye-off'"></i> {{ sec.api ? "On" : "Off" }}
-            </button>
-          </div>
-        </template>
       </div>
-
-      <div class="s-sep">app</div>
-      <div class="s-prefs">
-        <div class="s-pref">
-          <span class="s-plabel">Overlay rail</span>
-          <button class="s-toggle" :class="{ on: overlayShown }" @click="toggleOverlay">
-            <i class="ti" :class="overlayShown ? 'ti-layout-sidebar-right' : 'ti-layout-sidebar-right-collapse'"></i> {{ overlayShown ? "On" : "Off" }}
-          </button>
-        </div>
-        <div class="s-pref">
-          <span class="s-plabel">Updates</span>
-          <button
-            class="s-btn"
-            :class="{ 's-ok': updState === 'uptodate', 's-err': updState === 'failed' }"
-            :disabled="updState === 'checking' || updState === 'updating'"
-            @click="checkUpdate"
-          >
-            <i class="ti" :class="upd.icon"></i> {{ upd.label }}
-          </button>
-        </div>
-        <div class="s-pref">
-          <span class="s-plabel">Server</span>
-          <button class="s-btn" @click="restartServer"><i class="ti ti-reload"></i> Restart</button>
-        </div>
-        <div class="s-pref">
-          <span class="s-plabel">Application</span>
-          <button class="s-btn s-danger" @click="quitApp"><i class="ti ti-power"></i> Quit</button>
-        </div>
-        <div v-if="version" class="s-pref">
-          <span class="s-plabel">Version</span>
-          <span class="s-ver">{{ version }}</span>
-        </div>
-      </div>
-
-      <div class="s-sep">dev servers</div>
+      <div v-show="tab === 'dev'" class="s-dev" role="tabpanel">
       <p class="s-note">
         <b>Global defaults</b> apply to every repo; a per-repo value overrides just that field (blank inherits the
         global — shown as its placeholder). <b>Start</b>/<b>Install</b> run in the worktree via your login shell
@@ -486,8 +513,9 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
         <div class="s-sep">per repo</div>
         <div v-if="!repos.length" class="s-empty">no repos with strips yet</div>
 
-        <div v-for="r in repos" :key="r.key" class="s-row">
-          <div class="s-name" :title="r.key">{{ r.name }}</div>
+        <details v-for="r in repos" :key="r.key" class="s-repo">
+          <summary :title="r.key"><i class="ti ti-chevron-right s-chev"></i><span class="s-rname">{{ r.name }}</span><span class="s-rsum">{{ overrides(r) }}</span></summary>
+          <div class="s-row">
           <div class="s-fields">
             <label class="s-field">
               <span class="s-label">start command</span>
@@ -509,12 +537,39 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
           </div>
           <span class="s-saved" :class="{ show: savedKey === r.key }"><i class="ti ti-check"></i> saved</span>
         </div>
+        </details>
       </div>
-
+      </div>
+      <div v-show="tab === 'app'" class="s-prefs" role="tabpanel">
+        <div class="s-pref">
+          <span class="s-plabel">Updates</span>
+          <button
+            class="s-btn"
+            :class="{ 's-ok': updState === 'uptodate', 's-err': updState === 'failed' }"
+            :disabled="updState === 'checking' || updState === 'updating'"
+            @click="checkUpdate"
+          >
+            <i class="ti" :class="upd.icon"></i> {{ upd.label }}
+          </button>
+        </div>
+        <div class="s-pref">
+          <span class="s-plabel">Server</span>
+          <button class="s-btn" @click="restartServer"><i class="ti ti-reload"></i> Restart</button>
+        </div>
+        <div class="s-pref">
+          <span class="s-plabel">Application</span>
+          <button class="s-btn s-danger" @click="quitApp"><i class="ti ti-power"></i> Quit</button>
+        </div>
+        <div v-if="version" class="s-pref">
+          <span class="s-plabel">Version</span>
+          <span class="s-ver">{{ version }}</span>
+        </div>
       <a class="s-coffee" href="https://buymeacoffee.com/davidsaysthankyou" target="_blank" rel="noreferrer">
         <svg class="s-coffee-icon" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="m20.216 6.415-.132-.666c-.119-.598-.388-1.163-1.001-1.379-.197-.069-.42-.098-.57-.241-.152-.143-.196-.366-.231-.572-.065-.378-.125-.756-.192-1.133-.057-.325-.102-.69-.25-.987-.195-.4-.597-.634-.996-.788a5.723 5.723 0 0 0-.626-.194c-1-.263-2.05-.36-3.077-.416a25.834 25.834 0 0 0-3.7.062c-.915.083-1.88.184-2.75.5-.318.116-.646.256-.888.501-.297.302-.393.77-.177 1.146.154.267.415.456.692.58.36.162.737.284 1.123.366 1.075.238 2.189.331 3.287.37 1.218.05 2.437.01 3.65-.118.299-.033.598-.073.896-.119.352-.054.578-.513.474-.834-.124-.383-.457-.531-.834-.473-.466.074-.96.108-1.382.146-1.177.08-2.358.082-3.536.006a22.228 22.228 0 0 1-1.157-.107c-.086-.01-.18-.025-.258-.036-.243-.036-.484-.08-.724-.13-.111-.027-.111-.185 0-.212h.005c.277-.06.557-.108.838-.147h.002c.131-.009.263-.032.394-.048a25.076 25.076 0 0 1 3.426-.12c.674.019 1.347.067 2.017.144l.228.031c.267.04.533.088.798.145.392.085.895.113 1.07.542.055.137.08.288.111.431l.319 1.484a.237.237 0 0 1-.199.284h-.003c-.037.006-.075.01-.112.015a36.704 36.704 0 0 1-4.743.295 37.059 37.059 0 0 1-4.699-.304c-.14-.017-.293-.042-.417-.06-.326-.048-.649-.108-.973-.161-.393-.065-.768-.032-1.123.161-.29.16-.527.404-.675.701-.154.316-.199.66-.267 1-.069.34-.176.707-.135 1.056.087.753.613 1.365 1.37 1.502a39.69 39.69 0 0 0 11.343.376.483.483 0 0 1 .535.53l-.071.697-1.018 9.907c-.041.41-.047.832-.125 1.237-.122.637-.553 1.028-1.182 1.171-.577.131-1.165.2-1.756.205-.656.004-1.31-.025-1.966-.022-.699.004-1.556-.06-2.095-.58-.475-.458-.54-1.174-.605-1.793l-.731-7.013-.322-3.094c-.037-.351-.286-.695-.678-.678-.336.015-.718.3-.678.679l.228 2.185.949 9.112c.147 1.344 1.174 2.068 2.446 2.272.742.12 1.503.144 2.257.156.966.016 1.942.053 2.892-.122 1.408-.258 2.465-1.198 2.616-2.657.34-3.332.683-6.663 1.024-9.995l.215-2.087a.484.484 0 0 1 .39-.426c.402-.078.787-.212 1.074-.518.455-.488.546-1.124.385-1.766zm-1.478.772c-.145.137-.363.201-.578.233-2.416.359-4.866.54-7.308.46-1.748-.06-3.477-.254-5.207-.498-.17-.024-.353-.055-.47-.18-.22-.236-.111-.71-.054-.995.052-.26.152-.609.463-.646.484-.057 1.046.148 1.526.22.577.088 1.156.159 1.737.212 2.48.226 5.002.19 7.472-.14.45-.06.899-.13 1.345-.21.399-.072.84-.206 1.08.206.166.281.188.657.162.974a.544.544 0 0 1-.169.364zm-6.159 3.9c-.862.37-1.84.788-3.109.788a5.884 5.884 0 0 1-1.569-.217l.877 9.004c.065.78.717 1.38 1.5 1.38 0 0 1.243.065 1.658.065.447 0 1.786-.065 1.786-.065.783 0 1.434-.6 1.499-1.38l.94-9.95a3.996 3.996 0 0 0-1.322-.238c-.826 0-1.491.284-2.26.613z"/></svg>
         Session Controller saving you time? Buy me a coffee
       </a>
+      </div>
+        </div>
       </div>
     </div>
   </div>
@@ -529,14 +584,39 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
 }
 .s-acct { margin-left: 7px; vertical-align: 1px; }
 .s-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(6, 9, 13, 0.66); display: flex; align-items: center; justify-content: center; padding: 32px; }
-.s-panel { width: min(720px, 94vw); max-height: 82vh; display: flex; flex-direction: column; background: var(--panel); border: 0.5px solid var(--border); border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); overflow: hidden; }
+.s-panel { width: min(860px, 94vw); height: min(680px, 86vh); display: flex; flex-direction: column; background: var(--panel); border: 0.5px solid var(--border); border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); overflow: hidden; }
 .s-h { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 0.5px solid var(--border-soft); font-size: 13px; font-weight: 500; color: var(--text); }
 .s-h .icon { all: unset; cursor: pointer; display: inline-flex; padding: 4px; border-radius: 6px; color: var(--text-faint); font-size: 15px; }
 .s-h .icon:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-dim); }
 .s-note { flex: none; margin: 0; padding: 10px 14px; font-size: 12px; line-height: 1.5; color: var(--text-dim); border-bottom: 0.5px solid var(--border-soft); }
 .s-note code { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 11px; background: var(--chip); border-radius: 4px; padding: 1px 4px; color: var(--text); }
 .s-empty { padding: 20px 14px; font-size: 12px; color: var(--text-faint); }
-.s-body { flex: 1; min-height: 0; overflow-y: auto; }
+.s-body { flex: 1; min-height: 0; display: flex; }
+.s-nav { flex: none; width: 168px; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-right: 0.5px solid var(--border-soft); overflow-y: auto; }
+.s-nav button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 7px; font-size: 12.5px; color: var(--text-dim); }
+.s-nav button .ti { font-size: 15px; color: var(--text-faint); }
+.s-nav button:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
+.s-nav button.on { background: rgba(255, 255, 255, 0.07); color: var(--text-hi); }
+.s-nav button.on .ti { color: var(--text-dim); }
+.s-nav button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.s-main { flex: 1; min-width: 0; overflow-y: auto; }
+.s-main > .s-prefs { border-bottom: none; padding: 16px 18px; gap: 14px; }
+.s-dev { padding: 4px 4px 12px; }
+.s-acct-shows { display: inline-flex; gap: 4px; }
+.s-mini { all: unset; cursor: pointer; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 0.5px solid var(--border); color: var(--text-faint); }
+.s-mini.on { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 50%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.s-mini:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.s-repo { border-radius: 8px; margin: 0 8px; }
+.s-repo summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; color: var(--text); }
+.s-repo summary::-webkit-details-marker { display: none; }
+.s-repo summary:hover { background: rgba(255, 255, 255, 0.03); }
+.s-repo summary:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.s-repo[open] { background: rgba(255, 255, 255, 0.02); }
+.s-repo[open] .s-chev { transform: rotate(90deg); }
+.s-chev { font-size: 13px; color: var(--text-faint); transition: transform 0.15s ease; }
+.s-rsum { margin-left: auto; font-size: 11px; color: var(--text-faint); }
+.s-repo .s-row { grid-template-columns: 1fr auto; padding: 0 10px 12px 31px; }
+.s-repo .s-row:hover { background: none; }
 .s-list { padding: 6px; }
 .s-row { display: grid; grid-template-columns: 160px 1fr auto; align-items: start; gap: 12px; padding: 10px 8px; border-radius: 8px; }
 .s-row:hover { background: rgba(255, 255, 255, 0.02); }
@@ -561,6 +641,15 @@ const saveGlobal = () => put(GLOBAL_KEY, null, globals.value);
 .s-acct-add input:focus { outline: none; border-color: var(--blue); }
 .s-acct-err { font-size: 11.5px; color: var(--red); }
 .s-plabel { font-size: 12.5px; color: var(--text); }
+.s-colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; padding: 2px 0 4px 2px; }
+.s-cgroup { display: flex; flex-direction: column; gap: 3px; }
+.s-cgtitle { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); margin-bottom: 2px; }
+.s-crow { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); cursor: pointer; min-height: 26px; }
+.s-crow input[type="color"] { width: 22px; height: 22px; padding: 0; border: 0.5px solid var(--border); border-radius: 6px; background: none; cursor: pointer; flex: none; }
+.s-crow input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.s-crow input[type="color"]::-webkit-color-swatch { border: none; border-radius: 5px; }
+.s-crow input[type="color"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.s-clabel { flex: 1; min-width: 0; }
 .s-tag-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 1px 0 1px 2px; }
 .s-tag-name { width: 130px; padding: 4px 7px; border-radius: 6px; border: 0.5px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; }
 .s-tag-name:focus { outline: none; border-color: var(--blue); }

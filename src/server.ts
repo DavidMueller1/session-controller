@@ -698,6 +698,22 @@ async function main(): Promise<void> {
     return { ok: true, id: req.params.id, note };
   });
 
+  // the board's colours (Settings → Colours): only the ones you changed, as #rrggbb
+  app.get("/api/theme", async () => {
+    try {
+      return { theme: JSON.parse(store.getSetting("theme") ?? "{}") };
+    } catch {
+      return { theme: {} };
+    }
+  });
+  app.put<{ Body: { theme?: Record<string, unknown> } }>("/api/theme", async (req, reply) => {
+    const t = req.body?.theme;
+    if (!t || typeof t !== "object") return reply.code(400).send({ error: "theme required" });
+    const clean = Object.fromEntries(Object.entries(t).filter(([k, v]) => /^[a-zA-Z]{1,20}$/.test(k) && typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)).slice(0, 40));
+    store.setSetting("theme", JSON.stringify(clean));
+    return { theme: clean };
+  });
+
   // park tags: the reasons offered under the note field, managed in Settings
   function readParkTags(): ParkTag[] {
     try {

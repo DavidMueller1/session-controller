@@ -76,7 +76,7 @@ onMounted(() => {
       <span class="p-name"><span class="w1">Session</span><span class="w2">Controller</span></span>
       <span class="p-counts">
         <span v-if="holding.length" :style="{ color: 'var(--amber)' }">{{ holding.length }}</span>
-        <span v-if="inflight.length" :style="{ color: 'var(--green)' }">{{ inflight.length }}</span>
+        <span v-if="inflight.length" :style="{ color: 'var(--lane-inflight)' }">{{ inflight.length }}</span>
       </span>
       <span class="p-dot" :style="{ color: connected ? 'var(--green)' : 'var(--red)' }" :title="connected ? 'live' : 'reconnecting'">
         <i class="ti ti-circle-filled"></i>
@@ -91,7 +91,7 @@ onMounted(() => {
 
       <section v-if="inflight.length" class="p-sec">
         <div class="p-sec-h">
-          <i class="ti ti-plane-inflight" :style="{ color: 'var(--green)' }"></i>In-flight
+          <i class="ti ti-plane-inflight" :style="{ color: 'var(--lane-inflight)' }"></i>In-flight
           <span class="n">{{ inflight.length }}</span>
         </div>
         <div class="p-inflight">
@@ -184,6 +184,6 @@ onMounted(() => {
 .p-inflight { display: flex; flex-wrap: wrap; gap: 6px; }
 .mini { all: unset; cursor: pointer; display: inline-flex; align-items: stretch; max-width: 100%; background: var(--strip); border: 0.5px solid var(--border); border-radius: 6px; overflow: hidden; font-size: 11px; color: var(--text-dim); }
 .mini:hover { border-color: color-mix(in srgb, var(--green) 45%, var(--border)); color: var(--text-hi); }
-.mini-spine { width: 3px; flex: none; background: var(--green); }
+.mini-spine { width: 3px; flex: none; background: var(--lane-inflight); }
 .mini-name { padding: 3px 8px; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 </style>

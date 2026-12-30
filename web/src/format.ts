@@ -1,4 +1,5 @@
 import type { Aircraft, ActivityState, Lane } from "./types";
+import { hexMix, theme } from "./theme";
 
 interface StateMeta {
   lane: Lane;
@@ -8,28 +9,29 @@ interface StateMeta {
 
 /** state → lane + control-tower color + badge label */
 export const STATE: Record<ActivityState, StateMeta> = {
-  working: { lane: "inflight", color: "#3fb950", label: "In-flight" },
-  "needs-input": { lane: "holding", color: "#e0a92e", label: "Needs you" },
-  error: { lane: "holding", color: "#f85149", label: "Go-around" },
+  working: { lane: "inflight", label: "In-flight", get color() { return theme.inflight; } },
+  "needs-input": { lane: "holding", label: "Needs you", get color() { return theme.holding; } },
+  error: { lane: "holding", label: "Go-around", get color() { return theme.red; } },
   // archived desktop sessions are done-ish; the Approach lane is now driven by the
   // server's `approach` flag (merged PR), not by this state.
-  // lives in the MIA rail → wears the muted MIA gray like its dormant/unknown neighbors
-  "suspected-done": { lane: "mia", color: "#6b7688", label: "Wrapped up" },
+  // the quiet states live in the MIA rail and wear its colour
+  "suspected-done": { lane: "mia", label: "Wrapped up", get color() { return theme.mia; } },
   // idle = mid-work but gone quiet → the MIA rail ("lost contact").
-  idle: { lane: "mia", color: "#6b7688", label: "MIA" },
+  idle: { lane: "mia", label: "MIA", get color() { return theme.mia; } },
   // Cold is no longer a state — it's the Landed overflow (see App.vue). Everything that
   // isn't actively in a lane and isn't landed lives in the MIA rail so nothing vanishes.
-  dormant: { lane: "mia", color: "#6b7688", label: "Dormant" },
-  unknown: { lane: "mia", color: "#6b7688", label: "Unknown" },
+  dormant: { lane: "mia", label: "Dormant", get color() { return theme.mia; } },
+  unknown: { lane: "mia", label: "Unknown", get color() { return theme.mia; } },
 };
 
 export function isMia(a: Aircraft): boolean {
   return a.state === "idle" && !a.landed;
 }
 
-export const LANDED_COLOR = "#2f6f4f";
-export const PARKED_COLOR = "#e0823c"; // keep in sync with --parked in style.css
-export const HANGAR_COLOR = "#3fa7a3";
+/** spine colours from your theme (real values: the taxi animation fades between them) */
+export const landedColor = () => hexMix(theme.landed, 55, theme.bg);
+export const parkedColor = () => theme.parked;
+export const hangarColor = () => theme.hangar;
 
 /** "until …" for a hangar strip: a time today, a weekday this week, else a date */
 export function hangarUntil(until: number | null | undefined): string | null {

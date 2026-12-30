@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { laneColors } from "../theme";
 import { computed, onMounted, onBeforeUnmount, nextTick, watch, ref } from "vue";
 import { laneOf, isFlashing, projectName, formatAge } from "../format";
 import type { Aircraft } from "../types";
@@ -10,7 +11,7 @@ import type { Aircraft } from "../types";
 const props = defineProps<{ aircraft: Aircraft[]; now: number }>();
 const emit = defineEmits<{ open: [id: string] }>();
 
-const LANE_COLOR: Record<string, string> = { inflight: "#3fb950", holding: "#e0a92e" };
+const LANE_COLOR: Record<string, string> = laneColors;
 
 const orderKey = (a: Aircraft) => a.stateSince ?? a.lastActivityAt ?? 0;
 const byLane = (lane: string) => props.aircraft.filter((a) => laneOf(a) === lane).sort((a, b) => orderKey(b) - orderKey(a));
@@ -211,7 +212,7 @@ onBeforeUnmount(() => {
 .ov-rail.reveal .ov-pin,
 .ov-rail:not(.native):hover .ov-pin { opacity: 1; pointer-events: auto; }
 .ov-pin:hover { color: var(--text-hi, #e6edf3); }
-.ov-pin.on { color: var(--amber, #e0a92e); opacity: 1; pointer-events: auto; } /* pinned → always visible */
+.ov-pin.on { color: var(--amber); opacity: 1; pointer-events: auto; } /* pinned → always visible */
 
 /* a holding strip that needs you pulses its spine for attention */
 .ov-item.flash .ov-spine { animation: ov-pulse 1.1s ease-in-out infinite; }

@@ -125,7 +125,7 @@ export interface CostSummary {
 }
 
 /** a Settings row other views can link to (Help) — Settings scrolls to and highlights it */
-export type SettingKey = "dormant" | "landedKeep" | "autoLand" | "reopenBranch" | "itermLayout" | "embeddedSessions" | "accounts" | "sections" | "parkTags";
+export type SettingKey = "dormant" | "landedKeep" | "autoLand" | "reopenBranch" | "itermLayout" | "embeddedSessions" | "accounts" | "sections" | "parkTags" | "colours";
 
 export type Lane = "inflight" | "mia" | "hangar" | "holding" | "parked" | "cold" | "landed";
 

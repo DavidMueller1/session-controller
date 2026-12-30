@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { Aircraft } from "../types";
 import { moveHere, resumeHere } from "../appTerm";
 import { SC_MARK } from "../format";
-import { STATE, formatAge, formatTokens, formatUsd, laneOf, devUrl, isParked, LANDED_COLOR, PARKED_COLOR } from "../format";
+import { STATE, formatAge, formatTokens, formatUsd, laneOf, devUrl, isParked, landedColor, parkedColor } from "../format";
 
 const props = defineProps<{ aircraft: Aircraft; now: number }>();
 const emit = defineEmits<{ close: []; open: [id: string] }>();
@@ -53,8 +53,8 @@ async function move() {
 // landed / parked are overlays on top of the raw activity state — reflect them in the badge
 // and accent colour, matching how the strip itself is labelled (see laneOf/isParked).
 const meta = computed(() => {
-  if (a.value.landed) return { label: "Landed", color: LANDED_COLOR };
-  if (isParked(a.value)) return { label: "Parked", color: PARKED_COLOR };
+  if (a.value.landed) return { label: "Landed", color: landedColor() };
+  if (isParked(a.value)) return { label: "Parked", color: parkedColor() };
   return STATE[a.value.state];
 });
 const title = computed(() => a.value.title || a.value.id);

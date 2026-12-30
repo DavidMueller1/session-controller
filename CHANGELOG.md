@@ -3,6 +3,10 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 212 — 2026-12-30
+- Settings → Colours: pick your own colours for the background, panels, strips, taxiways, text, every lane and the accents. Changes show right away; each colour resets on its own, or all at once.
+- Settings are now sorted into sections (General, Sessions, Park tags, Colours, Accounts, Dev servers, App) instead of one long page. Each account shows its Plan and API switches in its own row, and repos under Dev servers fold open on click, with what they change at a glance.
+
 ## Build 211 — 2026-12-30
 - "New session" opens its folder list at once instead of "Looking through your folders…" for several seconds; the list refreshes in the background.
 
