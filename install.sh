@@ -108,6 +108,18 @@ ok "built"
 
 step "Installing the app"
 osascript -e 'tell application "Session Controller" to quit' >/dev/null 2>&1 || true
+# An older app could leave its server running after quitting: the new one then can't take the
+# port, and the old server keeps serving (old version, update banner that never goes away).
+for _ in $(seq 1 10); do
+  pids=""
+  for pid in $(lsof -ti tcp:4317 -sTCP:LISTEN 2>/dev/null); do
+    case "$(ps -o command= -p "$pid" 2>/dev/null)" in *src/server.ts*|*Session\ Controller*) pids="$pids $pid" ;; esac
+  done
+  [ -z "$pids" ] && break
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null || true
+  sleep 0.5
+done
 # An app in /Applications we don't own can't be replaced (and the updater couldn't either).
 # Take it over with one password prompt; if that's declined, install to ~/Applications instead.
 if foreign "$APP_DST"; then
