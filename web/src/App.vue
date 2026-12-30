@@ -289,7 +289,8 @@ const lanes = computed<LanePartition>(() => {
   const byTime = (x: Aircraft, y: Aircraft) => orderKey(y) - orderKey(x);
   p.inflight.sort(byTime);
   p.parked.sort(byTime);
-  p.landed.sort(byTime);
+  // the one you just landed comes first, not wherever its last activity puts it
+  p.landed.sort((x, y) => (y.landedAt ?? 0) - (x.landedAt ?? 0) || byTime(x, y));
   p.mia.sort(byTime);
   // holding: time order, then the flashing "needs you" ones first (stable sort keeps the time order)
   p.holding.sort(byTime);

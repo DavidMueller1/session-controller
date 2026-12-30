@@ -175,7 +175,7 @@ async function main(): Promise<void> {
           )
         : null;
       const costUnpriced = chain.some((c) => c.unpriced);
-      return { ...a, note: notes[a.id] ?? carriedNote ?? null, hangar: isLanded ? null : hangar.get(a.id) ?? null, landed: isLanded, approach, devServer, devCommand, devManaged, devExit, devInstall, costUsd, costTokens, costUnpriced };
+      return { ...a, note: notes[a.id] ?? carriedNote ?? null, hangar: isLanded ? null : hangar.get(a.id) ?? null, landed: isLanded, landedAt: isLanded ? landedAtOf(a) || null : null, approach, devServer, devCommand, devManaged, devExit, devInstall, costUsd, costTokens, costUnpriced };
     });
 
   // Persistence: a tracked session with no live file right now is still shown from the

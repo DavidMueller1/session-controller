@@ -71,6 +71,8 @@ export interface Aircraft {
   linkedCliSessionId: string | null;
   note?: string | null;
   landed?: boolean;
+  /** when you landed it (epoch ms): the Landed lane shows the newest first */
+  landedAt?: number | null;
   contextTokens?: number | null;
   contextPct?: number | null;
   /** API-equivalent cost of this flight (its own spend plus any compaction predecessors) */

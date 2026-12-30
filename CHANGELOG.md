@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 209 — 2026-12-30
+- The Landed lane shows the strip you landed last first, instead of sorting by last activity.
+
 ## Build 208 — 2026-12-30
 - Re-running the installer now also stops a server an older version left running, so the new version actually starts (no more old version number and an update banner that never goes away).
 

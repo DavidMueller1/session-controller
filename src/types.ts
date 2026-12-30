@@ -235,6 +235,8 @@ export interface DiscoveredSession {
    * CONCEPT.md). Overrides the activity lane so the aircraft sits in the Landed row.
    */
   landed?: boolean;
+  /** when you landed it (epoch ms): the Landed lane shows the newest first */
+  landedAt?: number | null;
   /** context tokens used in the latest turn, and that as a fraction of the window */
   contextTokens?: number | null;
   contextPct?: number | null;
