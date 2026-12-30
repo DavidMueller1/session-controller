@@ -3,6 +3,9 @@
 What's new in Session Controller — newest first. Surfaced in-app under **What's new**.
 Each entry is tagged with the build it shipped in (the number in the version stamp).
 
+## Build 211 — 2026-12-30
+- "New session" opens its folder list at once instead of "Looking through your folders…" for several seconds; the list refreshes in the background.
+
 ## Build 210 — 2026-12-30
 - Park tags: when you add a note, tags like Review sit right under the field. Click one and the strip is parked with that tag; or write a note as before. "+ Tag" or typing just #QA makes a new tag. Tags show in colour on the strip and ⌘K finds them. Manage names, colours and order in Settings → Park tags.
 

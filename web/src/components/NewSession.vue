@@ -35,11 +35,17 @@ const branchEl = ref<HTMLInputElement | null>(null);
 onMounted(async () => {
   searchEl.value?.focus();
   try {
-    const r = (await (await fetch("/api/folders")).json()) as { home: string; folders: Folder[] };
+    const r = (await (await fetch("/api/folders")).json()) as { home: string; folders: Folder[]; refreshing?: boolean };
     folders.value = r.folders;
     home.value = r.home;
+    loading.value = false;
+    // the list came from the last scan: pick up folders that are new since, without a jump
+    if (r.refreshing) {
+      const fresh = (await (await fetch("/api/folders?fresh=1")).json()) as { folders: Folder[] };
+      folders.value = fresh.folders;
+    }
   } catch {
-    error.value = "Could not load your folders";
+    if (!folders.value.length) error.value = "Could not load your folders";
   }
   loading.value = false;
 });

@@ -7,7 +7,7 @@ import { ACCOUNTS, DEFAULT_ACCOUNT, accountById, accountIdentity, addAccount } f
 import { install as installHooks } from "./hookInstall.js";
 import { readAccountHooks } from "./hooksHealth.js";
 import { CONFIG } from "./config.js";
-import { createWorktree, knownFolders, pickFolder } from "./folders.js";
+import { type Folder, createWorktree, knownFolders, pickFolder } from "./folders.js";
 import type { Engine } from "./engine.js";
 import { detectSessionHost, endTerminalSession, launchEnv, reopenTerminalSession } from "./open.js";
 import { PtyClient } from "./ptyClient.js";
@@ -83,8 +83,16 @@ export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; s
     }
   };
   const appIds = readIds();
-  // the first folder listing runs git in every folder: warm its cache before anyone opens the picker
-  setTimeout(() => void knownFolders([...deps.list(), ...store.getSessions()]).catch(() => undefined), 15_000).unref();
+  // Listing the folders asks git in every one of them (seconds, with a few hundred sessions). The
+  // picker gets the last list at once; a refresh runs behind it, and every few minutes anyway.
+  let folderList: { at: number; folders: Folder[] } | null = null;
+  let folderScan: Promise<Folder[]> | null = null;
+  const scanFolders = (): Promise<Folder[]> =>
+    (folderScan ??= knownFolders([...deps.list(), ...store.getSessions()])
+      .then((folders) => ((folderList = { at: Date.now(), folders }), folders))
+      .finally(() => (folderScan = null)));
+  setTimeout(() => void scanFolders().catch(() => undefined), 15_000).unref();
+  setInterval(() => void scanFolders().catch(() => undefined), 4 * 60_000).unref();
   const saveIds = () => store.setSetting("appSessions", JSON.stringify([...appIds]));
 
   const runsElsewhere = (id: string): boolean => {
@@ -288,7 +296,15 @@ export function setupAppSessions(app: FastifyInstance, deps: { engine: Engine; s
   });
 
   // folders for the new-session picker: where sessions ran, folded to repo / worktree roots
-  app.get("/api/folders", async () => ({ home: os.homedir(), folders: await knownFolders([...deps.list(), ...store.getSessions()]) }));
+  // ?fresh waits for the refresh the first answer started, so the picker can catch up in place
+  app.get<{ Querystring: { fresh?: string } }>("/api/folders", async (req) => {
+    const home = os.homedir();
+    if (req.query.fresh != null) return { home, folders: await (folderScan ?? scanFolders()), refreshing: false };
+    if (!folderList) return { home, folders: await scanFolders(), refreshing: false };
+    const refreshing = Date.now() - folderList.at > 30_000;
+    if (refreshing) void scanFolders().catch(() => undefined);
+    return { home, folders: folderList.folders, refreshing };
+  });
 
   app.post<{ Body: { start?: string } }>("/api/folders/pick", async (req, reply) => {
     if (!ownOrigin(req, false)) return reply.code(403).send({ ok: false, error: "forbidden" });
